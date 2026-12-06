@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import signal
 import statistics
@@ -191,6 +192,16 @@ def save_config(data: Dict[str, Any]) -> None:
     os.replace(temporary, CONFIG_PATH)
 
 
+def _dbfs(samples: np.ndarray) -> float:
+    """RMS level in dBFS, -120 floor so a silent stream still reports a number."""
+    if samples.size == 0:
+        return -120.0
+    mean_square = float(np.mean(np.square(samples, dtype=np.float64)))
+    if not math.isfinite(mean_square) or mean_square <= 1e-12:
+        return -120.0
+    return 10.0 * math.log10(mean_square)
+
+
 def rms_envelope_gpu(wav: torch.Tensor, frame_length: int, hop_length: int) -> torch.Tensor:
     """librosa.feature.rms on the GPU, without the host round trip.
 
@@ -224,6 +235,79 @@ def relative_to_project(path: Path) -> str:
         return str(path)
 
 
+class _AudioRing:
+    """Fixed-capacity interleaved float32 ring.
+
+    PortAudio's PulseAudio path cannot accept a callback block larger than one
+    PulseAudio shared memory block (65472 bytes, i.e. 8184 stereo float32 frames
+    at 48 kHz).  The callbacks therefore run at a small block size and hand the
+    samples to the inference thread through these rings, so block_time stays
+    free to be whatever the model needs.  Bounded on purpose: on overflow the
+    oldest frames are dropped so latency cannot creep up.
+    """
+
+    __slots__ = ("_buf", "_capacity", "_channels", "_read", "_size")
+
+    def __init__(self, capacity: int, channels: int) -> None:
+        self._capacity = max(1, int(capacity))
+        self._channels = max(1, int(channels))
+        self._buf = np.zeros((self._capacity, self._channels), dtype=np.float32)
+        self._read = 0
+        self._size = 0
+
+    @property
+    def available(self) -> int:
+        return self._size
+
+    def clear(self) -> None:
+        self._read = 0
+        self._size = 0
+
+    def write(self, data: np.ndarray) -> int:
+        frames = int(data.shape[0])
+        if frames <= 0:
+            return 0
+        if frames > self._capacity:
+            data = data[-self._capacity :]
+            frames = self._capacity
+        drop = self._size + frames - self._capacity
+        if drop > 0:
+            self._read = (self._read + drop) % self._capacity
+            self._size -= drop
+        start = (self._read + self._size) % self._capacity
+        first = min(frames, self._capacity - start)
+        self._buf[start : start + first] = data[:first]
+        if first < frames:
+            self._buf[: frames - first] = data[first:]
+        self._size += frames
+        return frames
+
+    def drop(self, frames: int) -> int:
+        frames = min(max(0, int(frames)), self._size)
+        if frames:
+            self._read = (self._read + frames) % self._capacity
+            self._size -= frames
+        return frames
+
+    def read(self, frames: int) -> np.ndarray:
+        frames = min(max(0, int(frames)), self._size)
+        out = np.zeros((frames, self._channels), dtype=np.float32)
+        self.read_into(out)
+        return out
+
+    def read_into(self, dst: np.ndarray) -> int:
+        frames = min(int(dst.shape[0]), self._size)
+        if frames <= 0:
+            return 0
+        first = min(frames, self._capacity - self._read)
+        dst[:first] = self._buf[self._read : self._read + first]
+        if first < frames:
+            dst[first:frames] = self._buf[: frames - first]
+        self._read = (self._read + frames) % self._capacity
+        self._size -= frames
+        return frames
+
+
 class EngineState:
     """Everything that belongs to one running audio stream."""
 
@@ -234,6 +318,10 @@ class EngineState:
         self.channels = 0
         self.zc = 0
         self.block_frame = 0
+        # Frames per PortAudio callback.  Kept independent of block_frame, which
+        # is the RVC inference block and can be far larger than one PulseAudio
+        # shared memory block.
+        self.io_block_frame = 0
         self.block_frame_16k = 0
         self.crossfade_frame = 0
         self.sola_buffer_frame = 0
@@ -266,7 +354,22 @@ class RealtimeEngine:
             "device": str(self.config.device),
             "is_half": bool(self.config.is_half),
             "gpu_name": self._gpu_name(),
+            "input_rms_db": -120.0,
+            "output_rms_db": -120.0,
+            "output_underruns": 0,
+            "io_block_frame": 0,
         }
+
+        # PortAudio callbacks and the inference thread meet at these two rings
+        # and are otherwise independent.  See _AudioRing for why.
+        self._io_lock = threading.Lock()
+        self._in_cond = threading.Condition(self._io_lock)
+        self._in_ring: Optional[_AudioRing] = None
+        self._out_ring: Optional[_AudioRing] = None
+        self._out_primed = False
+        self._output_underruns = 0
+        self._worker_stop = threading.Event()
+        self._worker: Optional[threading.Thread] = None
 
         # Buffers reused by the callback; reallocated when the stream restarts.
         self.input_wav: Optional[torch.Tensor] = None
@@ -497,6 +600,24 @@ class RealtimeEngine:
             self.resampler2 = None
         self.tg = TorchGate(sr=state.samplerate, n_fft=4 * state.zc, prop_decrease=0.9).to(device)
 
+        # PortAudio's PulseAudio backend writes into one shared memory block per
+        # pa_stream_begin_write() call, and that block tops out at 65472 bytes
+        # (pa_mempool_block_size_max).  At 48 kHz stereo float32 that is 8184
+        # frames, so a callback block derived from block_time (0.35 s = 16800
+        # frames = 134400 bytes) can never be written: libpulse rejects the
+        # over-long write and libportaudio ignores the error, which produced a
+        # digital silence with no diagnostic anywhere.  20 ms fits with margin
+        # and matches PipeWire-Pulse's own 7680 byte minreq.
+        max_safe_frames = max(256, 32768 // max(1, state.channels * 4))
+        state.io_block_frame = max(
+            1, min(state.block_frame, max(state.zc, min(2 * state.zc, max_safe_frames)))
+        )
+        ring_cap = max(state.block_frame * 3, state.io_block_frame * 8)
+        self._in_ring = _AudioRing(ring_cap, state.channels)
+        self._out_ring = _AudioRing(ring_cap, state.channels)
+        self._out_primed = False
+        self._output_underruns = 0
+
     # ------------------------------------------------------------------ start / stop
     def start(self, overrides: Optional[Dict[str, Any]] = None) -> None:
         with self.lock:
@@ -557,9 +678,18 @@ class RealtimeEngine:
         # PortAudio callback thread.
         self._prewarm()
 
+        # The inference thread owns all DSP work from here on; the PortAudio
+        # callback only moves samples between the rings above and never touches
+        # a torch tensor, so a 120 ms inference block cannot starve the audio
+        # device and a 20 ms device block cannot overflow PulseAudio.
+        self._worker_stop.clear()
+        worker = threading.Thread(target=self._infer_loop, name="rvc-infer", daemon=True)
+        self._worker = worker
+        worker.start()
+
         stream = sd.Stream(
             callback=self.audio_callback,
-            blocksize=self.state.block_frame,
+            blocksize=self.state.io_block_frame,
             samplerate=self.state.samplerate,
             channels=self.state.channels,
             dtype="float32",
@@ -569,7 +699,18 @@ class RealtimeEngine:
         stream.start()
         self.state.stream = stream
         latency = stream.latency[-1] if stream.latency else 0.0
-        delay = latency + self.params["block_time"] + self.params["crossfade_length"] + 0.01
+        # Report the algorithmic latency the user actually hears: one inference
+        # block plus the cushion the output ring holds before it starts playing.
+        cushion_sec = min(self.state.block_frame, 2 * self.state.io_block_frame) / float(
+            self.state.samplerate
+        )
+        delay = (
+            latency
+            + self.params["block_time"]
+            + self.params["crossfade_length"]
+            + 0.01
+            + cushion_sec
+        )
         if self.params["I_noise_reduce"]:
             delay += min(self.params["crossfade_length"], 0.04)
         self.state.delay_time = delay
@@ -581,6 +722,10 @@ class RealtimeEngine:
             sola_offset=0,
             callback_count=0,
             last_callback_ts=0.0,
+            input_rms_db=-120.0,
+            output_rms_db=-120.0,
+            output_underruns=0,
+            io_block_frame=self.state.io_block_frame,
         )
 
     def _prewarm(self) -> None:
@@ -617,14 +762,35 @@ class RealtimeEngine:
         stream = self.state.stream
         self.state.stream = None
         if stream is not None:
+            # A clean stop drains the PulseAudio stream; abort() was what made
+            # libpulse raise the pa_memblock refcount assertion on restart.
             try:
-                stream.abort()
+                stream.stop()
             except Exception:
-                pass
+                try:
+                    stream.abort()
+                except Exception:
+                    pass
             try:
                 stream.close()
             except Exception:
                 pass
+        worker = self._worker
+        self._worker = None
+        self._worker_stop.set()
+        with self._io_lock:
+            self._in_cond.notify_all()
+        if worker is not None:
+            # _infer_loop never takes self.lock, so joining here cannot deadlock.
+            worker.join(timeout=5.0)
+            if worker.is_alive():
+                log("inference thread did not stop within 5 s")
+        with self._io_lock:
+            if self._in_ring is not None:
+                self._in_ring.clear()
+            if self._out_ring is not None:
+                self._out_ring.clear()
+            self._out_primed = False
         self.running = False
 
     def stop(self) -> None:
@@ -707,6 +873,79 @@ class RealtimeEngine:
 
     # ------------------------------------------------------------------ callback
     def audio_callback(self, indata, outdata, frames, times, status) -> None:
+        """PortAudio callback: memcpy only, no torch, no allocation beyond a view.
+
+        Runs once per io_block_frame (20 ms), so it has to stay far below the
+        PulseAudio block deadline; all inference happens on the worker thread.
+        """
+        state = self.state
+        with self._io_lock:
+            in_ring = self._in_ring
+            out_ring = self._out_ring
+            if in_ring is None or out_ring is None:
+                outdata.fill(0)
+                return
+            in_ring.write(indata)
+            if in_ring.available >= state.block_frame:
+                self._in_cond.notify()
+            if not self._out_primed:
+                outdata.fill(0)
+                return
+            got = out_ring.read_into(outdata)
+            if got < frames:
+                outdata[got:].fill(0)
+                self._output_underruns += 1
+            self.metrics["output_underruns"] = self._output_underruns
+
+    # ------------------------------------------------------------------ worker
+    def _infer_loop(self) -> None:
+        """Consume whole block_time slices from the input ring, forever.
+
+        Kept off the PortAudio callback so a slow block only fills the output
+        ring late instead of missing a device deadline.
+        """
+        state = self.state
+        while not self._worker_stop.is_set():
+            with self._io_lock:
+                in_ring = self._in_ring
+                if in_ring is None:
+                    self._in_cond.wait(timeout=0.05)
+                    continue
+                if in_ring.available < state.block_frame:
+                    self._in_cond.wait(timeout=0.05)
+                    continue
+                # Only drop when inference has genuinely fallen behind
+                # (a whole extra block queued up).  Dropping a partial remainder
+                # would break sample conservation: 16800 is not a multiple of the
+                # 960-frame callback, so 480 frames are normal, not backlog.
+                if in_ring.available >= state.block_frame * 2:
+                    in_ring.drop(in_ring.available - state.block_frame)
+                block_in = in_ring.read(state.block_frame)
+            if block_in.shape[0] < state.block_frame:
+                continue
+            block_out = self._process_block(block_in)
+            if self._worker_stop.is_set():
+                break
+            with self._io_lock:
+                out_ring = self._out_ring
+                if out_ring is None:
+                    continue
+                if not self._out_primed:
+                    # A short silence cushion absorbs callback jitter before the
+                    # first real block lands; it is the same amount delay_time_ms
+                    # already accounts for.
+                    cushion = min(state.block_frame, 2 * state.io_block_frame)
+                    out_ring.write(np.zeros((cushion, state.channels), dtype=np.float32))
+                    self._out_primed = True
+                else:
+                    max_keep = state.block_frame + 4 * state.io_block_frame
+                    if out_ring.available > max_keep:
+                        out_ring.drop(out_ring.available - (state.block_frame + 2 * state.io_block_frame))
+                out_ring.write(block_out)
+                self.metrics["output_underruns"] = self._output_underruns
+
+    def _process_block(self, indata: np.ndarray) -> np.ndarray:
+        """Run the full realtime pipeline on one block_time slice."""
         start_time = time.perf_counter()
         state = self.state
         # A device-wide barrier per stage is only acceptable while profiling.
@@ -733,8 +972,7 @@ class RealtimeEngine:
         try:
             rvc = state.rvc
             if rvc is None or self.input_wav is None:
-                outdata.fill(0)
-                return
+                return np.zeros((state.block_frame, state.channels), dtype=np.float32)
             zc = state.zc
             params = self.params
             mark("accumulated_start")
@@ -841,7 +1079,7 @@ class RealtimeEngine:
             self.sola_buffer[:] = infer_wav[
                 state.block_frame : state.block_frame + state.sola_buffer_frame
             ]
-            outdata[:] = (
+            out = (
                 infer_wav[: state.block_frame]
                 .repeat(state.channels, 1)
                 .t()
@@ -854,15 +1092,21 @@ class RealtimeEngine:
                 profile.update({k: v for k, v in rvc_timings.items() if k.endswith("_ms")})
                 meta = {k: v for k, v in rvc_timings.items() if not k.endswith("_ms")}
                 self._record_profile(profile, meta)
+            # A single NaN would be sampled by the VBAN encoder and turn the
+            # sender into a stream of 0x8000 samples, so clamp here once.
+            np.nan_to_num(out, copy=False, nan=0.0, posinf=1.0, neginf=-1.0)
             elapsed = (time.perf_counter() - start_time) * 1000
             self.metrics["infer_time_ms"] = int(elapsed)
             self.metrics["sola_offset"] = sola_offset
             self.metrics["callback_count"] = int(self.metrics["callback_count"]) + 1
             self.metrics["last_callback_ts"] = time.time()
+            self.metrics["input_rms_db"] = round(_dbfs(indata), 1)
+            self.metrics["output_rms_db"] = round(_dbfs(out), 1)
+            return out
         except Exception as exc:
-            outdata.fill(0)
             self.last_error = f"{type(exc).__name__}: {exc}"
             log("callback error: %s", traceback.format_exc())
+            return np.zeros((state.block_frame, state.channels), dtype=np.float32)
 
     # ------------------------------------------------------------------ profiler
     def _record_profile(self, profile: Dict[str, Any], meta: Dict[str, Any]) -> None:

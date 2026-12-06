@@ -12,6 +12,7 @@ import argparse
 import json
 import os
 import signal
+import statistics
 import sys
 import threading
 import time
@@ -190,6 +191,23 @@ def save_config(data: Dict[str, Any]) -> None:
     os.replace(temporary, CONFIG_PATH)
 
 
+def rms_envelope_gpu(wav: torch.Tensor, frame_length: int, hop_length: int) -> torch.Tensor:
+    """librosa.feature.rms on the GPU, without the host round trip.
+
+    librosa uses center=True with zero padding, then frames the signal at
+    hop_length and takes the root mean square of every frame.  A zero-padded
+    average pool over the squared signal is the same operation; measured against
+    librosa.feature.rms on 780M it agrees to 8e-8 absolute (rel 1e-6).
+    """
+    pad = frame_length // 2
+    padded = torch.nn.functional.pad(wav.reshape(1, 1, -1), (pad, pad), mode="constant", value=0.0)
+    power = torch.nn.functional.avg_pool1d(
+        padded.square(), kernel_size=frame_length, stride=hop_length
+    )
+    # Keep the (1, frames) shape librosa returns; the caller slices [0, 0, :-1].
+    return power.sqrt().reshape(1, -1)
+
+
 def resolve_project_path(value: Optional[str]) -> Optional[Path]:
     if not value:
         return None
@@ -267,6 +285,17 @@ class RealtimeEngine:
 
         self._hostapis: List[str] = []
         self._devices: List[Dict[str, Any]] = []
+
+        # On-demand profiler.  It stays idle (zero barriers, zero allocations)
+        # until /api/profile arms it, because a device-wide synchronise per stage
+        # is exactly what must not happen on the steady-state path.
+        self._profile_lock = threading.Lock()
+        self._profile_remaining = 0
+        self._profile_samples: List[Dict[str, float]] = []
+        self._profile_meta: Dict[str, Any] = {}
+        self._profile_done = threading.Event()
+        self._profile_done.set()
+
         self.refresh_devices(reload=True)
         self.normalize_device_selection()
 
@@ -680,6 +709,27 @@ class RealtimeEngine:
     def audio_callback(self, indata, outdata, frames, times, status) -> None:
         start_time = time.perf_counter()
         state = self.state
+        # A device-wide barrier per stage is only acceptable while profiling.
+        # When the profiler is idle this costs one integer comparison.
+        profiling = self._profile_remaining > 0
+        profile: Dict[str, Any] = {}
+        gpu_device = torch.device(self.config.device) if str(self.config.device).startswith("cuda") else None
+        if profiling and gpu_device is not None:
+            torch.cuda.synchronize(gpu_device)
+        rvc_timings: Dict[str, Any] = {}
+        stage_start = [start_time]
+
+        def mark(name: str) -> None:
+            if not profiling:
+                return
+            # config.device is the string "cuda:0", not a torch.device, so the
+            # type has to be read from the prefix.
+            if gpu_device is not None:
+                torch.cuda.synchronize(gpu_device)
+            now = time.perf_counter()
+            profile[name] = round((now - stage_start[0]) * 1000.0, 3)
+            stage_start[0] = now
+
         try:
             rvc = state.rvc
             if rvc is None or self.input_wav is None:
@@ -687,6 +737,7 @@ class RealtimeEngine:
                 return
             zc = state.zc
             params = self.params
+            mark("accumulated_start")
             indata = librosa.to_mono(indata.T)
             if float(params["threhold"]) > -60:
                 indata = np.append(self.rms_buffer, indata)
@@ -704,6 +755,7 @@ class RealtimeEngine:
             self.input_wav_res[: -state.block_frame_16k] = self.input_wav_res[
                 state.block_frame_16k :
             ].clone()
+            mark("capture_ms")
 
             if params["I_noise_reduce"]:
                 self.input_wav_denoise[: -state.block_frame] = self.input_wav_denoise[
@@ -730,6 +782,7 @@ class RealtimeEngine:
                     lambda audio: self.resampler(audio),
                     resample_input,
                 )[160:]
+            mark("resample_in_ms")
 
             if params["function"] == "vc":
                 infer_wav = rvc.infer(
@@ -738,7 +791,9 @@ class RealtimeEngine:
                     state.skip_head,
                     state.return_length,
                     params["f0method"],
+                    rvc_timings if profiling else None,
                 )
+                mark("rvc_infer_ms")
                 if self.resampler2 is not None:
                     infer_wav = run_cuda_graph(
                         self.resampler2,
@@ -746,6 +801,7 @@ class RealtimeEngine:
                         lambda audio: self.resampler2(audio),
                         infer_wav,
                     )
+                mark("resample_out_ms")
             elif params["I_noise_reduce"]:
                 infer_wav = self.input_wav_denoise[state.extra_frame :].clone()
             else:
@@ -756,30 +812,25 @@ class RealtimeEngine:
                 self.output_buffer[-state.block_frame :] = infer_wav[-state.block_frame :]
                 infer_wav = self.tg(infer_wav.unsqueeze(0), self.output_buffer.unsqueeze(0)).squeeze(0)
 
+            mark("o_nr_ms")
             if float(params["rms_mix_rate"]) < 1 and params["function"] == "vc":
                 if params["I_noise_reduce"]:
                     input_wav = self.input_wav_denoise[state.extra_frame :]
                 else:
                     input_wav = self.input_wav[state.extra_frame :]
-                rms1 = librosa.feature.rms(
-                    y=input_wav[: infer_wav.shape[0]].cpu().numpy(),
-                    frame_length=4 * zc,
-                    hop_length=zc,
-                )
-                rms1 = torch.from_numpy(rms1).to(self.config.device)
+                # GPU envelope: the CPU round trip here cost 8.9 ms per callback.
+                rms1 = rms_envelope_gpu(input_wav[: infer_wav.shape[0]], 4 * zc, zc)
                 rms1 = F.interpolate(
                     rms1.unsqueeze(0), size=infer_wav.shape[0] + 1, mode="linear", align_corners=True
                 )[0, 0, :-1]
-                rms2 = librosa.feature.rms(
-                    y=infer_wav[:].cpu().numpy(), frame_length=4 * zc, hop_length=zc
-                )
-                rms2 = torch.from_numpy(rms2).to(self.config.device)
+                rms2 = rms_envelope_gpu(infer_wav, 4 * zc, zc)
                 rms2 = F.interpolate(
                     rms2.unsqueeze(0), size=infer_wav.shape[0] + 1, mode="linear", align_corners=True
                 )[0, 0, :-1]
                 rms2 = torch.max(rms2, torch.zeros_like(rms2) + 1e-3)
                 infer_wav *= torch.pow(rms1 / rms2, 1.0 - float(params["rms_mix_rate"]))
 
+            mark("rms_mix_ms")
             conv_input = infer_wav[None, None, : state.sola_buffer_frame + state.sola_search_frame]
             cor_nom = F.conv1d(conv_input, self.sola_buffer[None, None, :])
             cor_den = torch.sqrt(F.conv1d(conv_input**2, self.sola_den_kernel) + 1e-8)
@@ -797,6 +848,12 @@ class RealtimeEngine:
                 .cpu()
                 .numpy()
             )
+            mark("sola_out_ms")
+            if profiling:
+                profile["total_ms"] = round((time.perf_counter() - start_time) * 1000.0, 3)
+                profile.update({k: v for k, v in rvc_timings.items() if k.endswith("_ms")})
+                meta = {k: v for k, v in rvc_timings.items() if not k.endswith("_ms")}
+                self._record_profile(profile, meta)
             elapsed = (time.perf_counter() - start_time) * 1000
             self.metrics["infer_time_ms"] = int(elapsed)
             self.metrics["sola_offset"] = sola_offset
@@ -806,6 +863,98 @@ class RealtimeEngine:
             outdata.fill(0)
             self.last_error = f"{type(exc).__name__}: {exc}"
             log("callback error: %s", traceback.format_exc())
+
+    # ------------------------------------------------------------------ profiler
+    def _record_profile(self, profile: Dict[str, Any], meta: Dict[str, Any]) -> None:
+        """Collect one callback sample while the profiler is armed.
+
+        Runs on the PortAudio callback thread, so it only takes a short lock and
+        appends; all aggregation happens later on the request thread.
+        """
+        with self._profile_lock:
+            if self._profile_remaining <= 0:
+                return
+            self._profile_remaining -= 1
+            self._profile_samples.append(profile)
+            if meta:
+                self._profile_meta.update(meta)
+            if self._profile_remaining == 0:
+                self._profile_done.set()
+
+    def collect_profile(self, samples: int = 15, timeout: float = 40.0) -> Dict[str, Any]:
+        """Arm the callback profiler, wait for N samples and summarise them."""
+        if not self.running:
+            raise RuntimeError("engine is not running; start the stream before profiling")
+        samples = max(1, min(50, int(samples)))
+        with self._profile_lock:
+            self._profile_samples = []
+            self._profile_meta = {}
+            self._profile_remaining = samples
+            self._profile_done.clear()
+        started = time.perf_counter()
+        completed = self._profile_done.wait(timeout)
+        waited_ms = (time.perf_counter() - started) * 1000.0
+        with self._profile_lock:
+            self._profile_remaining = 0
+            captured = list(self._profile_samples)
+            meta = dict(self._profile_meta)
+
+        order: List[str] = []
+        for sample in captured:
+            for key in sample:
+                if key not in order:
+                    order.append(key)
+        totals = [float(s.get("total_ms", 0.0)) for s in captured if "total_ms" in s]
+        total_avg = statistics.fmean(totals) if totals else 0.0
+        summary: Dict[str, Dict[str, float]] = {}
+        for key in order:
+            values = sorted(float(s[key]) for s in captured if key in s)
+            if not values:
+                continue
+            avg = statistics.fmean(values)
+            p95_index = min(len(values) - 1, int(round(0.95 * (len(values) - 1))))
+            summary[key] = {
+                "min": round(values[0], 3),
+                "avg": round(avg, 3),
+                "p50": round(statistics.median(values), 3),
+                "p95": round(values[p95_index], 3),
+                "max": round(values[-1], 3),
+                "share_pct": round(avg / total_avg * 100.0, 1) if total_avg > 0 else 0.0,
+            }
+
+        env = {
+            "torch": torch.__version__,
+            "hip": getattr(torch.version, "hip", None),
+            "cudnn_enabled": bool(torch.backends.cudnn.enabled),
+            "cudnn_benchmark": bool(torch.backends.cudnn.benchmark),
+            "rvc_cuda_graph": os.environ.get("RVC_CUDA_GRAPH"),
+            "hsa_override_gfx_version": os.environ.get("HSA_OVERRIDE_GFX_VERSION"),
+            "device": str(self.config.device),
+            "gpu_name": self.metrics.get("gpu_name"),
+            "is_half": bool(self.config.is_half),
+            "samplerate": self.state.samplerate,
+            "channels": self.state.channels,
+            "block_frame": self.state.block_frame,
+            "block_frame_16k": self.state.block_frame_16k,
+            "extra_frame": self.state.extra_frame,
+            "skip_head": self.state.skip_head,
+            "return_length": self.state.return_length,
+            "sola_buffer_frame": self.state.sola_buffer_frame,
+            "sola_search_frame": self.state.sola_search_frame,
+            "crossfade_frame": self.state.crossfade_frame,
+            "resampler2": type(self.resampler2).__name__ if self.resampler2 is not None else None,
+            "config": dict(self.params),
+        }
+        return {
+            "requested": samples,
+            "captured": len(captured),
+            "complete": bool(completed),
+            "waited_ms": round(waited_ms, 1),
+            "summary": summary,
+            "meta": meta,
+            "env": env,
+            "samples": captured,
+        }
 
     # ------------------------------------------------------------------ status
     def status(self) -> Dict[str, Any]:
@@ -1035,6 +1184,17 @@ def api_vban_update(payload: VbanPayload) -> Dict[str, Any]:
     snapshot["restored"] = restored
     snapshot["restore_error"] = restore_error
     return snapshot
+
+
+@app.post("/api/profile")
+def api_profile(samples: int = Query(15, ge=1, le=50)) -> Dict[str, Any]:
+    """Per-stage timing profile of the live audio callback."""
+    if not engine.running:
+        raise HTTPException(status_code=400, detail="引擎未运行，请先启动变声再采样")
+    try:
+        return engine.collect_profile(samples=samples)
+    except RuntimeError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
 # ---------------------------------------------------------------------- static SPA

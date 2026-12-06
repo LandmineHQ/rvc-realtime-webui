@@ -1,5 +1,8 @@
+import contextlib
+import os
 import traceback
 from time import time as ttime
+from typing import Any, Dict, Optional
 import faiss
 import numpy as np
 import parselmouth
@@ -14,6 +17,30 @@ from tools.cuda_graph import run_cuda_graph
 
 
 i18n = I18nAuto()
+
+
+# MIOpen (ROCm) has no workspace-sized solver for the dilated 1D convolutions in
+# the HiFi-GAN resblocks on gfx1103, so it silently falls back to <GemmFwdRest>
+# (visible as "IsEnoughWorkspace ... provided ptr: 0 size: 0").  The result is
+# ~434 ms for the decoder alone.  Disabling the MIOpen path lets ATen use its own
+# im2col + rocBLAS implementation instead, which measures 38 ms for the whole
+# synthesizer at p_len=247 on the same 780M.  Only the synthesizer is wrapped:
+# HuBERT and RMVPE keep their MIOpen kernels, which are fast.
+_NO_MIOPEN_ENV = "RVC_ROCM_DISABLE_MIOPEN_NETG"
+
+
+def _netg_no_miopen() -> bool:
+    explicit = os.environ.get(_NO_MIOPEN_ENV)
+    if explicit is not None:
+        return explicit not in {"0", "false", "False", ""}
+    return getattr(torch.version, "hip", None) is not None
+
+
+def _netg_precision_context():
+    """Context manager that bypasses MIOpen for the synthesizer forward."""
+    if _netg_no_miopen():
+        return torch.backends.cudnn.flags(enabled=False)
+    return contextlib.nullcontext()
 
 
 def printt(strr, *args):
@@ -229,9 +256,25 @@ class RVC:
         skip_head,
         return_length,
         f0method,
+        timings: Optional[Dict[str, Any]] = None,
     ) :
         report_status = self.infer_count < 3 or self.infer_count % 100 == 0
         self.infer_count += 1
+        # timings is only passed by the profiler: it turns every stage boundary
+        # into a device-wide barrier so the numbers are real GPU time instead of
+        # the time spent queueing kernels.  A barrier costs well under a
+        # millisecond on this iGPU, so the normal path never pays it.
+        # self.device comes from config.device and is the string "cuda:0".
+        sync = timings is not None and str(self.device).startswith("cuda")
+
+        def mark(name: str, started: float) -> float:
+            if sync:
+                torch.cuda.synchronize(self.device)
+            now = ttime()
+            if timings is not None:
+                timings[name] = (now - started) * 1000.0
+            return now
+
         t1 = ttime()
         with torch.no_grad():
             if self.config.is_half:
@@ -246,7 +289,7 @@ class RVC:
                 padding_mask=padding_mask,
             )
             feats = torch.cat((feats, feats[:, -1:, :]), 1)
-        t2 = ttime()
+        t2 = mark("hubert_ms", t1)
         try:
             if hasattr(self, "index") and self.index_rate != 0:
                 npy = feats[0][skip_head // 2 :].cpu().numpy().astype("float32")
@@ -274,7 +317,7 @@ class RVC:
         except Exception:
             traceback.print_exc()
             printt(i18n("索引检索失败"))
-        t3 = ttime()
+        t3 = mark("index_ms", t2)
         p_len = input_wav.shape[0] // 160
         factor = pow(2, self.formant_shift / 12)
         return_length2 = int(np.ceil(return_length * factor))
@@ -294,7 +337,7 @@ class RVC:
             self.cache_pitchf[4 - pitch.shape[0] :] = pitchf[3:-1]
             cache_pitch = self.cache_pitch[None, -p_len:]
             cache_pitchf = self.cache_pitchf[None, -p_len:] * return_length2 / return_length
-        t4 = ttime()
+        t4 = mark("f0_ms", t3)
         feats = F.interpolate(feats.permute(0, 2, 1), scale_factor=2).permute(0, 2, 1)
         feats = feats[:, :p_len, :]
         p_len_tensor = torch.LongTensor([p_len]).to(self.device)
@@ -302,7 +345,7 @@ class RVC:
         skip_head_value = int(skip_head)
         return_length_value = int(return_length)
         return_length2_value = int(return_length2)
-        with torch.no_grad():
+        with torch.no_grad(), _netg_precision_context():
             if self.if_f0 == 1:
                 infered_audio = run_cuda_graph(
                     self.net_g,
@@ -353,7 +396,21 @@ class RVC:
             infered_audio = self.resample_kernel[upp_res](
                 infered_audio[:, : return_length * upp_res]
             )
-        t5 = ttime()
+        t5 = mark("net_g_ms", t4)
+        if timings is not None:
+            timings.update(
+                {
+                    "input_len": int(input_wav.shape[0]),
+                    "p_len": int(p_len),
+                    "skip_head": int(skip_head),
+                    "return_length": int(return_length),
+                    "return_length2": int(return_length2),
+                    "if_f0": int(self.if_f0),
+                    "tgt_sr": int(self.tgt_sr),
+                    "version": str(self.version),
+                    "is_half": bool(self.is_half),
+                }
+            )
         if report_status:
             printt(
                 i18n("耗时：特征=%.3f秒，索引=%.3f秒，音高=%.3f秒，模型=%.3f秒"),

@@ -1,0 +1,97 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1040 320" width="1040" height="320" role="img" aria-label="多形态运行入口" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif">
+  <rect width="1040" height="320" fill="#F8FAFC"/>
+
+  <!-- card 1 -->
+  <rect x="16" y="14" width="238" height="196" rx="16" fill="#FFFFFF" stroke="#E2E8F0"/>
+  <rect x="38" y="36" width="32" height="32" rx="9" fill="#F5F3FF"/>
+  <rect x="45" y="46" width="18" height="12" rx="2" fill="#7C3AED"/>
+  <rect x="45" y="48.5" width="18" height="1.6" fill="#FFFFFF"/>
+  <text x="82" y="48" font-size="11" font-weight="600" fill="#0F172A">实时推理控制台</text>
+  <text x="82" y="63" font-size="8.5" fill="#64748B">无头常驻 · 浏览器操作</text>
+
+  <rect x="38" y="82" width="194" height="24" rx="7" fill="#F8FAFC" stroke="#E2E8F0"/>
+  <text x="50" y="98" font-size="8.5" fill="#334155" font-family="ui-monospace, Consolas, monospace">uv run start</text>
+  <text x="220" y="98" font-size="8" fill="#7C3AED" text-anchor="end">:8765</text>
+
+  <text x="38" y="126" font-size="8.5" fill="#475569">· 双向 VBAN 收发与链路诊断</text>
+  <text x="38" y="144" font-size="8.5" fill="#475569">· 热参数即时下发、结构参数自动重启</text>
+  <text x="38" y="162" font-size="8.5" fill="#475569">· 顶栏遥测与 Kuma 风格状态页</text>
+
+  <rect x="38" y="176" width="86" height="20" rx="10" fill="#ECFDF5"/>
+  <text x="81" y="190" font-size="8" fill="#047857" text-anchor="middle">FastAPI + React</text>
+
+  <!-- card 2 -->
+  <rect x="270" y="14" width="238" height="196" rx="16" fill="#FFFFFF" stroke="#E2E8F0"/>
+  <rect x="292" y="36" width="32" height="32" rx="9" fill="#EFF6FF"/>
+  <rect x="300" y="44" width="16" height="16" rx="3" fill="#3B82F6"/>
+  <rect x="304" y="48" width="8" height="2" fill="#FFFFFF"/>
+  <rect x="304" y="52" width="8" height="2" fill="#FFFFFF"/>
+  <rect x="304" y="56" width="5" height="2" fill="#FFFFFF"/>
+  <text x="336" y="48" font-size="11" font-weight="600" fill="#0F172A">训练与离线界面</text>
+  <text x="336" y="63" font-size="8.5" fill="#64748B">Gradio · 全流程处理</text>
+
+  <rect x="292" y="82" width="194" height="24" rx="7" fill="#F8FAFC" stroke="#E2E8F0"/>
+  <text x="304" y="98" font-size="8.5" fill="#334155" font-family="ui-monospace, Consolas, monospace">uv run python webui.py</text>
+  <text x="474" y="98" font-size="8" fill="#3B82F6" text-anchor="end">:7865</text>
+
+  <text x="292" y="126" font-size="8.5" fill="#475569">· 数据切分、特征提取与训练</text>
+  <text x="292" y="144" font-size="8.5" fill="#475569">· 检索索引构建与模型融合</text>
+  <text x="292" y="162" font-size="8.5" fill="#475569">· 批量变声与人声伴奏分离</text>
+
+  <rect x="292" y="176" width="76" height="20" rx="10" fill="#EFF6FF"/>
+  <text x="330" y="190" font-size="8" fill="#1D4ED8" text-anchor="middle">Gradio 3.14</text>
+
+  <!-- card 3 -->
+  <rect x="524" y="14" width="238" height="196" rx="16" fill="#FFFFFF" stroke="#E2E8F0"/>
+  <rect x="546" y="36" width="32" height="32" rx="9" fill="#FFFBEB"/>
+  <path d="M552 54 L560 46 L568 54" fill="none" stroke="#F59E0B" stroke-width="2" stroke-linecap="round"/>
+  <rect x="549" y="56" width="18" height="2" rx="1" fill="#F59E0B"/>
+  <text x="590" y="48" font-size="11" font-weight="600" fill="#0F172A">命令行工具</text>
+  <text x="590" y="63" font-size="8.5" fill="#64748B">脚本化 · 无服务进程</text>
+
+  <rect x="546" y="82" width="194" height="24" rx="7" fill="#F8FAFC" stroke="#E2E8F0"/>
+  <text x="558" y="98" font-size="8.5" fill="#334155" font-family="ui-monospace, Consolas, monospace">uv run rvc-cli --help</text>
+
+  <text x="546" y="126" font-size="8.5" fill="#475569">· 单文件离线转换与批处理</text>
+  <text x="546" y="144" font-size="8.5" fill="#475569">· 说话人枚举与音高方法切换</text>
+  <text x="546" y="162" font-size="8.5" fill="#475569">· 便于纳入流水线与定时任务</text>
+
+  <rect x="546" y="176" width="66" height="20" rx="10" fill="#FFFBEB"/>
+  <text x="579" y="190" font-size="8" fill="#B45309" text-anchor="middle">离线推理</text>
+
+  <!-- card 4 -->
+  <rect x="778" y="14" width="246" height="196" rx="16" fill="#FFFFFF" stroke="#E2E8F0"/>
+  <rect x="800" y="36" width="32" height="32" rx="9" fill="#FFF1F2"/>
+  <rect x="806" y="44" width="20" height="14" rx="2" fill="#FF1E38"/>
+  <rect x="809" y="48" width="14" height="2" fill="#FFFFFF"/>
+  <text x="844" y="48" font-size="11" font-weight="600" fill="#0F172A">桌面窗口与插件</text>
+  <text x="844" y="63" font-size="8.5" fill="#64748B">本地宿主 · DAW 内变声</text>
+
+  <rect x="800" y="82" width="202" height="24" rx="7" fill="#F8FAFC" stroke="#E2E8F0"/>
+  <text x="812" y="98" font-size="8.5" fill="#334155" font-family="ui-monospace, Consolas, monospace">uv run python realtime_gui.py</text>
+
+  <text x="800" y="126" font-size="8.5" fill="#475569">· 桌面图形界面，设备自选</text>
+  <text x="800" y="144" font-size="8.5" fill="#475569">· VST3 插件在宿主线程外推理</text>
+  <text x="800" y="162" font-size="8.5" fill="#475569">· CMake + iPlug2 独立构建</text>
+
+  <rect x="800" y="176" width="72" height="20" rx="10" fill="#FFF1F2"/>
+  <text x="836" y="190" font-size="8" fill="#BE123C" text-anchor="middle">VST2 / VST3</text>
+
+  <!-- shared kernel bar -->
+  <rect x="16" y="226" width="1008" height="78" rx="16" fill="#FFFFFF" stroke="#E2E8F0"/>
+  <text x="38" y="252" font-size="10" font-weight="600" fill="#0F172A">共用内核</text>
+  <text x="1002" y="252" font-size="8.5" fill="#94A3B8" text-anchor="end">四种入口共享同一套推理实现与音色资产</text>
+  <line x1="38" y1="262" x2="1002" y2="262" stroke="#F1F5F9"/>
+
+  <rect x="38" y="272" width="160" height="22" rx="6" fill="#F5F3FF"/>
+  <text x="118" y="287" font-size="8.5" fill="#6D28D9" text-anchor="middle" font-family="ui-monospace, Consolas, monospace">infer/rtrvc.py</text>
+  <text x="210" y="287" font-size="9" fill="#64748B">实时管线与缓冲调度</text>
+
+  <rect x="380" y="272" width="136" height="22" rx="6" fill="#EFF6FF"/>
+  <text x="448" y="287" font-size="8.5" fill="#1D4ED8" text-anchor="middle" font-family="ui-monospace, Consolas, monospace">infer/vc/</text>
+  <text x="528" y="287" font-size="9" fill="#64748B">HuBERT 与合成器</text>
+
+  <rect x="710" y="272" width="120" height="22" rx="6" fill="#ECFDF5"/>
+  <text x="770" y="287" font-size="8.5" fill="#047857" text-anchor="middle" font-family="ui-monospace, Consolas, monospace">assets/</text>
+  <text x="842" y="287" font-size="9" fill="#64748B">底模与用户音色</text>
+</svg>

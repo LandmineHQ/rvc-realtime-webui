@@ -1,0 +1,146 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1040 420" width="1040" height="420" role="img" aria-label="实时变声与参数分层" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif">
+  <rect width="1040" height="420" fill="#F8FAFC"/>
+
+  <!-- left card: hot params -->
+  <rect x="16" y="14" width="496" height="322" rx="16" fill="#FFFFFF" stroke="#E2E8F0"/>
+  <text x="38" y="46" font-size="14" font-weight="700" fill="#0F172A">热参数</text>
+  <rect x="104" y="32" width="86" height="19" rx="9.5" fill="#ECFDF5" stroke="#A7F3D0"/>
+  <text x="147" y="45.5" font-size="9" fill="#047857" text-anchor="middle">免重启 · 即时生效</text>
+
+  <!-- function -->
+  <text x="38" y="76" font-size="10.5" fill="#334155">输出模式</text>
+  <rect x="104" y="64" width="42" height="16" rx="8" fill="#F5F3FF"/>
+  <text x="125" y="75.5" font-size="8" fill="#6D28D9" text-anchor="middle" font-family="ui-monospace, Consolas, monospace">function</text>
+  <rect x="352" y="62" width="138" height="26" rx="13" fill="#F1F5F9"/>
+  <rect x="352" y="62" width="69" height="26" rx="13" fill="#7C3AED"/>
+  <text x="386" y="79" font-size="9.5" font-weight="600" fill="#FFFFFF" text-anchor="middle">变声输出</text>
+  <text x="455" y="79" font-size="9.5" fill="#64748B" text-anchor="middle">仅监听</text>
+
+  <!-- pitch -->
+  <text x="38" y="112" font-size="10.5" fill="#334155">变调</text>
+  <rect x="78" y="100" width="40" height="16" rx="8" fill="#F5F3FF"/>
+  <text x="98" y="111.5" font-size="8" fill="#6D28D9" text-anchor="middle" font-family="ui-monospace, Consolas, monospace">pitch</text>
+  <text x="486" y="112" font-size="10" font-weight="600" fill="#0F172A" text-anchor="end">+3 半音</text>
+  <rect x="38" y="120" width="448" height="5" rx="2.5" fill="#E2E8F0"/>
+  <rect x="38" y="120" width="286" height="5" rx="2.5" fill="#7C3AED"/>
+  <circle cx="324" cy="122.5" r="7" fill="#FFFFFF" stroke="#7C3AED" stroke-width="2"/>
+  <text x="38" y="140" font-size="8" fill="#94A3B8">-16</text>
+  <text x="478" y="140" font-size="8" fill="#94A3B8" text-anchor="end">+16</text>
+
+  <!-- formant -->
+  <text x="38" y="166" font-size="10.5" fill="#334155">共振峰</text>
+  <rect x="94" y="154" width="58" height="16" rx="8" fill="#F5F3FF"/>
+  <text x="123" y="165.5" font-size="8" fill="#6D28D9" text-anchor="middle" font-family="ui-monospace, Consolas, monospace">formant</text>
+  <text x="486" y="166" font-size="10" font-weight="600" fill="#0F172A" text-anchor="end">0.0</text>
+  <rect x="38" y="174" width="448" height="5" rx="2.5" fill="#E2E8F0"/>
+  <rect x="38" y="174" width="224" height="5" rx="2.5" fill="#7C3AED"/>
+  <circle cx="262" cy="176.5" r="7" fill="#FFFFFF" stroke="#7C3AED" stroke-width="2"/>
+
+  <!-- index_rate -->
+  <text x="38" y="206" font-size="10.5" fill="#334155">检索比率</text>
+  <rect x="108" y="194" width="66" height="16" rx="8" fill="#F5F3FF"/>
+  <text x="141" y="205.5" font-size="8" fill="#6D28D9" text-anchor="middle" font-family="ui-monospace, Consolas, monospace">index_rate</text>
+  <text x="486" y="206" font-size="10" font-weight="600" fill="#0F172A" text-anchor="end">0.75</text>
+  <rect x="38" y="214" width="448" height="5" rx="2.5" fill="#E2E8F0"/>
+  <rect x="38" y="214" width="336" height="5" rx="2.5" fill="#3B82F6"/>
+  <circle cx="374" cy="216.5" r="7" fill="#FFFFFF" stroke="#3B82F6" stroke-width="2"/>
+
+  <!-- f0 method -->
+  <text x="38" y="248" font-size="10.5" fill="#334155">音高提取</text>
+  <rect x="108" y="236" width="54" height="16" rx="8" fill="#F5F3FF"/>
+  <text x="135" y="247.5" font-size="8" fill="#6D28D9" text-anchor="middle" font-family="ui-monospace, Consolas, monospace">f0method</text>
+  <rect x="38" y="260" width="448" height="28" rx="9" fill="#F1F5F9"/>
+  <rect x="41" y="263" width="146" height="22" rx="7" fill="#FFFFFF" stroke="#DDD6FE"/>
+  <text x="114" y="278" font-size="9.5" font-weight="600" fill="#6D28D9" text-anchor="middle">rmvpe · 推荐</text>
+  <text x="253" y="278" font-size="9.5" fill="#64748B" text-anchor="middle">fcpe · 更快</text>
+  <text x="401" y="278" font-size="9.5" fill="#64748B" text-anchor="middle">pm · 最省算力</text>
+
+  <!-- denoise chain -->
+  <text x="38" y="310" font-size="10.5" fill="#334155">降噪链路</text>
+  <rect x="104" y="298" width="382" height="24" rx="7" fill="#F8FAFC" stroke="#E2E8F0"/>
+  <text x="116" y="314" font-size="8.5" fill="#334155">噪声门</text>
+  <path d="M156 310 L166 310" stroke="#94A3B8" stroke-width="1.2" marker-end="url(#ar)"/>
+  <text x="171" y="314" font-size="8.5" fill="#334155">输入降噪</text>
+  <path d="M219 310 L229 310" stroke="#94A3B8" stroke-width="1.2" marker-end="url(#ar)"/>
+  <text x="234" y="314" font-size="8.5" fill="#334155">输出降噪</text>
+  <text x="296" y="314" font-size="8" fill="#94A3B8" font-family="ui-monospace, Consolas, monospace">threhold / I_ / O_</text>
+  <rect x="430" y="302" width="48" height="16" rx="8" fill="#ECFDF5"/>
+  <text x="454" y="313.5" font-size="8" fill="#047857" text-anchor="middle">已启用</text>
+
+  <!-- right card: structural -->
+  <rect x="528" y="14" width="496" height="322" rx="16" fill="#FFFFFF" stroke="#E2E8F0"/>
+  <text x="550" y="46" font-size="14" font-weight="700" fill="#0F172A">结构性参数</text>
+  <rect x="628" y="32" width="126" height="19" rx="9.5" fill="#FFFBEB" stroke="#FDE68A"/>
+  <text x="691" y="45.5" font-size="9" fill="#B45309" text-anchor="middle">变更后重建并重启</text>
+
+  <!-- model match -->
+  <rect x="550" y="62" width="452" height="52" rx="10" fill="#F8FAFC" stroke="#E2E8F0"/>
+  <text x="566" y="82" font-size="10" fill="#334155">音色权重</text>
+  <rect x="624" y="70" width="42" height="16" rx="8" fill="#F5F3FF"/>
+  <text x="645" y="81.5" font-size="8" fill="#6D28D9" text-anchor="middle" font-family="ui-monospace, Consolas, monospace">.pth</text>
+  <text x="684" y="82" font-size="9" fill="#0F172A" font-family="ui-monospace, Consolas, monospace">example.pth</text>
+  <path d="M790 78 L806 78" stroke="#00D26A" stroke-width="1.4" marker-end="url(#ag)"/>
+  <text x="812" y="82" font-size="9" fill="#047857">自动匹配同名索引</text>
+  <text x="566" y="102" font-size="8.5" fill="#64748B">检索索引</text>
+  <text x="624" y="102" font-size="9" fill="#0F172A" font-family="ui-monospace, Consolas, monospace">example.index</text>
+  <text x="986" y="102" font-size="8" fill="#94A3B8" text-anchor="end">可留空</text>
+
+  <!-- geometry -->
+  <text x="550" y="140" font-size="10.5" fill="#334155">缓冲几何</text>
+  <text x="550" y="164" font-size="9.5" fill="#475569">块长</text>
+  <text x="590" y="164" font-size="8" fill="#6D28D9" font-family="ui-monospace, Consolas, monospace">block_time</text>
+  <text x="1002" y="164" font-size="9.5" font-weight="600" fill="#0F172A" text-anchor="end">280 ms</text>
+  <line x1="550" y1="172" x2="1002" y2="172" stroke="#F1F5F9"/>
+
+  <text x="550" y="190" font-size="9.5" fill="#475569">交叉淡化</text>
+  <text x="610" y="190" font-size="8" fill="#6D28D9" font-family="ui-monospace, Consolas, monospace">crossfade_length</text>
+  <text x="1002" y="190" font-size="9.5" font-weight="600" fill="#0F172A" text-anchor="end">80 ms</text>
+  <line x1="550" y1="198" x2="1002" y2="198" stroke="#F1F5F9"/>
+
+  <text x="550" y="216" font-size="9.5" fill="#475569">上下文</text>
+  <text x="594" y="216" font-size="8" fill="#6D28D9" font-family="ui-monospace, Consolas, monospace">extra_time</text>
+  <text x="1002" y="216" font-size="9.5" font-weight="600" fill="#0F172A" text-anchor="end">2.0 s</text>
+  <line x1="550" y1="224" x2="1002" y2="224" stroke="#F1F5F9"/>
+
+  <!-- budget bar -->
+  <text x="550" y="250" font-size="10" fill="#64748B">推理预算</text>
+  <text x="1002" y="250" font-size="10" font-weight="600" fill="#0F172A" text-anchor="end">145 / 280 ms</text>
+  <rect x="550" y="258" width="452" height="10" rx="5" fill="#E2E8F0"/>
+  <rect x="550" y="258" width="234" height="10" rx="5" fill="#00D26A"/>
+  <text x="550" y="286" font-size="8.5" fill="#047857">余量 135 ms · 单块推理稳定低于预算，回调不欠载</text>
+
+  <!-- latency composition -->
+  <rect x="550" y="296" width="452" height="28" rx="8" fill="#F8FAFC" stroke="#E2E8F0"/>
+  <text x="566" y="314" font-size="8.5" fill="#475569">延迟构成</text>
+  <rect x="622" y="304" width="46" height="12" rx="3" fill="#3B82F6"/>
+  <text x="645" y="313" font-size="7" fill="#FFFFFF" text-anchor="middle">网络</text>
+  <rect x="670" y="304" width="120" height="12" rx="3" fill="#7C3AED"/>
+  <text x="730" y="313" font-size="7" fill="#FFFFFF" text-anchor="middle">缓冲与上下文</text>
+  <rect x="792" y="304" width="70" height="12" rx="3" fill="#00D26A"/>
+  <text x="827" y="313" font-size="7" fill="#065F46" text-anchor="middle">推理</text>
+  <rect x="864" y="304" width="58" height="12" rx="3" fill="#F59E0B"/>
+  <text x="893" y="313" font-size="7" fill="#FFFFFF" text-anchor="middle">SOLA</text>
+  <text x="936" y="313" font-size="8.5" fill="#475569">端到端</text>
+
+  <!-- bottom comparison -->
+  <rect x="16" y="350" width="496" height="56" rx="12" fill="#ECFDF5" stroke="#A7F3D0"/>
+  <circle cx="40" cy="378" r="7" fill="#00D26A"/>
+  <text x="58" y="372" font-size="10.5" font-weight="600" fill="#065F46">热参数 9 项</text>
+  <text x="58" y="390" font-size="9" fill="#047857">PATCH /api/params 单次下发，播放不中断，回调无重启</text>
+  <text x="494" y="382" font-size="9" fill="#047857" text-anchor="end" font-family="ui-monospace, Consolas, monospace">HOT_KEYS</text>
+
+  <rect x="528" y="350" width="496" height="56" rx="12" fill="#FFFBEB" stroke="#FDE68A"/>
+  <circle cx="552" cy="378" r="7" fill="#F59E0B"/>
+  <text x="570" y="372" font-size="10.5" font-weight="600" fill="#92400E">结构性参数 10 项</text>
+  <text x="570" y="390" font-size="9" fill="#B45309">重新分配缓冲并自动重启音频流，短暂停顿后恢复</text>
+  <text x="1006" y="382" font-size="9" fill="#B45309" text-anchor="end" font-family="ui-monospace, Consolas, monospace">STRUCTURAL_KEYS</text>
+
+  <defs>
+    <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto">
+      <path d="M0 0 L10 5 L0 10 z" fill="#94A3B8"/>
+    </marker>
+    <marker id="ag" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto">
+      <path d="M0 0 L10 5 L0 10 z" fill="#00D26A"/>
+    </marker>
+  </defs>
+</svg>

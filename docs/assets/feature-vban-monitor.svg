@@ -1,0 +1,166 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1040 460" width="1040" height="460" role="img" aria-label="VBAN 状态监控与曲线视图" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif">
+  <rect width="1040" height="460" fill="#F8FAFC"/>
+
+  <rect x="16" y="14" width="1008" height="432" rx="16" fill="#FFFFFF" stroke="#E2E8F0"/>
+
+  <!-- tabs -->
+  <rect x="38" y="34" width="180" height="30" rx="8" fill="#F5F3FF" stroke="#DDD6FE"/>
+  <circle cx="56" cy="49" r="4.5" fill="#00D26A"/>
+  <text x="68" y="53" font-size="10.5" font-weight="600" fill="#6D28D9">状态监控</text>
+  <text x="130" y="53" font-size="9" fill="#047857">99.8%</text>
+  <text x="266" y="53" font-size="10.5" fill="#64748B">配置与诊断</text>
+  <line x1="38" y1="72" x2="1002" y2="72" stroke="#E2E8F0"/>
+
+  <!-- status banner -->
+  <rect x="38" y="84" width="964" height="52" rx="10" fill="#F0FDF4" stroke="#BBF7D0"/>
+  <rect x="54" y="98" width="52" height="24" rx="12" fill="#00C853"/>
+  <text x="80" y="114.5" font-size="10.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">UP</text>
+  <text x="120" y="110" font-size="11" font-weight="600" fill="#065F46">VBAN 链路在线</text>
+  <text x="120" y="125" font-size="8.5" fill="#047857">Stream1 · 6980/UDP · 双向收发正常</text>
+
+  <rect x="404" y="98" width="96" height="24" rx="12" fill="#00C853"/>
+  <text x="452" y="114.5" font-size="10" font-weight="700" fill="#FFFFFF" text-anchor="middle">99.8% UP</text>
+  <text x="512" y="114.5" font-size="8.5" fill="#047857">近 2 分钟可用率</text>
+
+  <!-- window switch -->
+  <rect x="626" y="98" width="120" height="24" rx="12" fill="#FFFFFF" stroke="#BBF7D0"/>
+  <rect x="628" y="100" width="36" height="20" rx="10" fill="#00C853"/>
+  <text x="646" y="114.5" font-size="8.5" font-weight="600" fill="#FFFFFF" text-anchor="middle">60s</text>
+  <text x="686" y="114.5" font-size="8.5" fill="#047857" text-anchor="middle">2m</text>
+  <text x="726" y="114.5" font-size="8.5" fill="#047857" text-anchor="middle">3m</text>
+
+  <!-- view switch -->
+  <rect x="758" y="98" width="148" height="24" rx="12" fill="#FFFFFF" stroke="#BBF7D0"/>
+  <rect x="760" y="100" width="68" height="20" rx="10" fill="#6D28D9"/>
+  <text x="794" y="114.5" font-size="8.5" font-weight="600" fill="#FFFFFF" text-anchor="middle">胶囊格</text>
+  <text x="872" y="114.5" font-size="8.5" fill="#64748B" text-anchor="middle">曲线图</text>
+
+  <rect x="920" y="98" width="64" height="24" rx="12" fill="#FFFFFF" stroke="#BBF7D0"/>
+  <text x="952" y="114.5" font-size="8.5" fill="#047857" text-anchor="middle">重置</text>
+
+  <!-- metric cards -->
+  <rect x="38" y="150" width="230" height="62" rx="10" fill="#FFFFFF" stroke="#E2E8F0"/>
+  <text x="54" y="170" font-size="8.5" fill="#64748B">Bottom 1%</text>
+  <text x="54" y="192" font-size="17" font-weight="700" fill="#0F172A">12.4</text>
+  <text x="102" y="192" font-size="9" fill="#64748B">ms</text>
+  <circle cx="242" cy="166" r="4" fill="#00D26A"/>
+
+  <rect x="282" y="150" width="230" height="62" rx="10" fill="#FFFFFF" stroke="#E2E8F0"/>
+  <text x="298" y="170" font-size="8.5" fill="#64748B">Average</text>
+  <text x="298" y="192" font-size="17" font-weight="700" fill="#8B5CF6">4.1</text>
+  <text x="336" y="192" font-size="9" fill="#64748B">ms</text>
+  <circle cx="486" cy="166" r="4" fill="#8B5CF6"/>
+
+  <rect x="526" y="150" width="230" height="62" rx="10" fill="#FFFFFF" stroke="#E2E8F0"/>
+  <text x="542" y="170" font-size="8.5" fill="#64748B">Top 1%</text>
+  <text x="542" y="192" font-size="17" font-weight="700" fill="#0F172A">1.6</text>
+  <text x="578" y="192" font-size="9" fill="#64748B">ms</text>
+  <circle cx="730" cy="166" r="4" fill="#3B82F6"/>
+
+  <rect x="770" y="150" width="232" height="62" rx="10" fill="#FFFFFF" stroke="#E2E8F0"/>
+  <text x="786" y="170" font-size="8.5" fill="#64748B">TX / RX</text>
+  <text x="786" y="192" font-size="17" font-weight="700" fill="#0F172A">188</text>
+  <text x="830" y="192" font-size="9" fill="#64748B">/ 186 pps</text>
+  <text x="986" y="192" font-size="8" fill="#94A3B8" text-anchor="end">丢包 0</text>
+
+  <!-- capsule band panel -->
+  <rect x="38" y="226" width="470" height="204" rx="12" fill="#FFFFFF" stroke="#E2E8F0"/>
+  <text x="56" y="248" font-size="10" font-weight="600" fill="#0F172A">胶囊格视图</text>
+  <text x="490" y="248" font-size="8" fill="#94A3B8" text-anchor="end">最近 60 个采样点</text>
+
+  <text x="56" y="272" font-size="8.5" fill="#64748B">延迟稳定性</text>
+  <!-- band 1 capsules -->
+  <g>
+    <rect x="56" y="280" width="8" height="16" rx="2" fill="#00D26A"/><rect x="68" y="280" width="8" height="16" rx="2" fill="#00D26A"/>
+    <rect x="80" y="280" width="8" height="16" rx="2" fill="#00D26A"/><rect x="92" y="280" width="8" height="16" rx="2" fill="#00D26A"/>
+    <rect x="104" y="280" width="8" height="16" rx="2" fill="#FF1E38"/><rect x="116" y="280" width="8" height="16" rx="2" fill="#00D26A"/>
+    <rect x="128" y="280" width="8" height="16" rx="2" fill="#00D26A"/><rect x="140" y="280" width="8" height="16" rx="2" fill="#00D26A"/>
+    <rect x="152" y="280" width="8" height="16" rx="2" fill="#00D26A"/><rect x="164" y="280" width="8" height="16" rx="2" fill="#00D26A"/>
+    <rect x="176" y="280" width="8" height="16" rx="2" fill="#00D26A"/><rect x="188" y="280" width="8" height="16" rx="2" fill="#FF1E38"/>
+    <rect x="200" y="280" width="8" height="16" rx="2" fill="#00D26A"/><rect x="212" y="280" width="8" height="16" rx="2" fill="#00D26A"/>
+    <rect x="224" y="280" width="8" height="16" rx="2" fill="#00D26A"/><rect x="236" y="280" width="8" height="16" rx="2" fill="#00D26A"/>
+    <rect x="248" y="280" width="8" height="16" rx="2" fill="#00D26A"/><rect x="260" y="280" width="8" height="16" rx="2" fill="#00D26A"/>
+    <rect x="272" y="280" width="8" height="16" rx="2" fill="#00D26A"/><rect x="284" y="280" width="8" height="16" rx="2" fill="#00D26A"/>
+    <rect x="296" y="280" width="8" height="16" rx="2" fill="#00D26A"/><rect x="308" y="280" width="8" height="16" rx="2" fill="#FF1E38"/>
+    <rect x="320" y="280" width="8" height="16" rx="2" fill="#00D26A"/><rect x="332" y="280" width="8" height="16" rx="2" fill="#00D26A"/>
+    <rect x="344" y="280" width="8" height="16" rx="2" fill="#00D26A"/><rect x="356" y="280" width="8" height="16" rx="2" fill="#00D26A"/>
+    <rect x="368" y="280" width="8" height="16" rx="2" fill="#00D26A"/><rect x="380" y="280" width="8" height="16" rx="2" fill="#00D26A"/>
+    <rect x="392" y="280" width="8" height="16" rx="2" fill="#00D26A"/><rect x="404" y="280" width="8" height="16" rx="2" fill="#00D26A"/>
+    <rect x="416" y="280" width="8" height="16" rx="2" fill="#00D26A"/><rect x="428" y="280" width="8" height="16" rx="2" fill="#00D26A"/>
+    <rect x="440" y="280" width="8" height="16" rx="2" fill="#00D26A"/><rect x="452" y="280" width="8" height="16" rx="2" fill="#00D26A"/>
+    <rect x="464" y="280" width="8" height="16" rx="2" fill="#00D26A"/>
+  </g>
+
+  <text x="56" y="320" font-size="8.5" fill="#64748B">丢包与抖动</text>
+  <g>
+    <rect x="56" y="328" width="8" height="16" rx="2" fill="#00D26A"/><rect x="68" y="328" width="8" height="16" rx="2" fill="#00D26A"/>
+    <rect x="80" y="328" width="8" height="16" rx="2" fill="#00D26A"/><rect x="92" y="328" width="8" height="16" rx="2" fill="#00D26A"/>
+    <rect x="104" y="328" width="8" height="16" rx="2" fill="#00D26A"/><rect x="116" y="328" width="8" height="16" rx="2" fill="#00D26A"/>
+    <rect x="128" y="328" width="8" height="16" rx="2" fill="#FF1E38"/><rect x="140" y="328" width="8" height="16" rx="2" fill="#00D26A"/>
+    <rect x="152" y="328" width="8" height="16" rx="2" fill="#00D26A"/><rect x="164" y="328" width="8" height="16" rx="2" fill="#00D26A"/>
+    <rect x="176" y="328" width="8" height="16" rx="2" fill="#00D26A"/><rect x="188" y="328" width="8" height="16" rx="2" fill="#00D26A"/>
+    <rect x="200" y="328" width="8" height="16" rx="2" fill="#00D26A"/><rect x="212" y="328" width="8" height="16" rx="2" fill="#00D26A"/>
+    <rect x="224" y="328" width="8" height="16" rx="2" fill="#00D26A"/><rect x="236" y="328" width="8" height="16" rx="2" fill="#00D26A"/>
+    <rect x="248" y="328" width="8" height="16" rx="2" fill="#00D26A"/><rect x="260" y="328" width="8" height="16" rx="2" fill="#00D26A"/>
+    <rect x="272" y="328" width="8" height="16" rx="2" fill="#00D26A"/><rect x="284" y="328" width="8" height="16" rx="2" fill="#00D26A"/>
+    <rect x="296" y="328" width="8" height="16" rx="2" fill="#00D26A"/><rect x="308" y="328" width="8" height="16" rx="2" fill="#00D26A"/>
+    <rect x="320" y="328" width="8" height="16" rx="2" fill="#00D26A"/><rect x="332" y="328" width="8" height="16" rx="2" fill="#00D26A"/>
+    <rect x="344" y="328" width="8" height="16" rx="2" fill="#00D26A"/><rect x="356" y="328" width="8" height="16" rx="2" fill="#00D26A"/>
+    <rect x="368" y="328" width="8" height="16" rx="2" fill="#00D26A"/><rect x="380" y="328" width="8" height="16" rx="2" fill="#00D26A"/>
+    <rect x="392" y="328" width="8" height="16" rx="2" fill="#00D26A"/><rect x="404" y="328" width="8" height="16" rx="2" fill="#00D26A"/>
+    <rect x="416" y="328" width="8" height="16" rx="2" fill="#00D26A"/><rect x="428" y="328" width="8" height="16" rx="2" fill="#00D26A"/>
+    <rect x="440" y="328" width="8" height="16" rx="2" fill="#00D26A"/><rect x="452" y="328" width="8" height="16" rx="2" fill="#00D26A"/>
+    <rect x="464" y="328" width="8" height="16" rx="2" fill="#00D26A"/>
+  </g>
+
+  <line x1="56" y1="362" x2="490" y2="362" stroke="#F1F5F9"/>
+  <rect x="56" y="374" width="10" height="10" rx="2" fill="#00D26A"/>
+  <text x="72" y="383" font-size="8.5" fill="#475569">正常</text>
+  <rect x="112" y="374" width="10" height="10" rx="2" fill="#FF1E38"/>
+  <text x="128" y="383" font-size="8.5" fill="#475569">越界</text>
+  <text x="176" y="383" font-size="8.5" fill="#94A3B8">单格 = 1 s 聚合</text>
+
+  <rect x="56" y="396" width="434" height="24" rx="7" fill="#F8FAFC" stroke="#E2E8F0"/>
+  <text x="68" y="412" font-size="8.5" fill="#334155">事件流</text>
+  <text x="118" y="412" font-size="8.5" fill="#047857">链路恢复 UP</text>
+  <text x="196" y="412" font-size="8" fill="#94A3B8">10 s 前 · RTT 回落至基线</text>
+  <text x="478" y="412" font-size="8" fill="#94A3B8" text-anchor="end">3 条</text>
+
+  <!-- chart panel -->
+  <rect x="520" y="226" width="482" height="204" rx="12" fill="#FFFFFF" stroke="#E2E8F0"/>
+  <text x="538" y="248" font-size="10" font-weight="600" fill="#0F172A">曲线图视图</text>
+  <text x="984" y="248" font-size="8" fill="#94A3B8" text-anchor="end">延迟 ms · 往返速率 pps</text>
+
+  <!-- grid -->
+  <line x1="570" y1="262" x2="570" y2="386" stroke="#E2E8F0"/>
+  <line x1="570" y1="386" x2="966" y2="386" stroke="#E2E8F0"/>
+  <line x1="570" y1="324" x2="966" y2="324" stroke="#F1F5F9"/>
+  <line x1="570" y1="293" x2="966" y2="293" stroke="#F1F5F9"/>
+  <text x="562" y="266" font-size="7" fill="#94A3B8" text-anchor="end">20</text>
+  <text x="562" y="296" font-size="7" fill="#94A3B8" text-anchor="end">13</text>
+  <text x="562" y="327" font-size="7" fill="#94A3B8" text-anchor="end">7</text>
+  <text x="562" y="389" font-size="7" fill="#94A3B8" text-anchor="end">0</text>
+
+  <!-- bottom1 line (green with a red spike segment) -->
+  <polyline points="570,352 616,348 662,356 708,344 754,300 800,350 846,354 892,346 938,350 966,348" fill="none" stroke="#00D26A" stroke-width="2" stroke-linejoin="round"/>
+  <polyline points="708,344 754,300 800,350" fill="none" stroke="#FF1E38" stroke-width="2" stroke-linejoin="round"/>
+
+  <!-- average line -->
+  <polyline points="570,368 616,366 662,370 708,364 754,352 800,366 846,368 892,364 938,366 966,365" fill="none" stroke="#8B5CF6" stroke-width="1.8" stroke-linejoin="round"/>
+
+  <!-- top1 line -->
+  <polyline points="570,378 616,377 662,379 708,376 754,370 800,377 846,378 892,376 938,377 966,376" fill="none" stroke="#3B82F6" stroke-width="1.5" stroke-dasharray="4 3"/>
+
+  <circle cx="754" cy="300" r="3.5" fill="#FF1E38"/>
+  <text x="764" y="296" font-size="7.5" fill="#FF1E38">尖峰</text>
+
+  <!-- legend -->
+  <line x1="538" y1="406" x2="556" y2="406" stroke="#00D26A" stroke-width="2"/>
+  <text x="562" y="409" font-size="8" fill="#475569">Bottom 1%</text>
+  <line x1="634" y1="406" x2="652" y2="406" stroke="#8B5CF6" stroke-width="2"/>
+  <text x="658" y="409" font-size="8" fill="#475569">Average</text>
+  <line x1="714" y1="406" x2="732" y2="406" stroke="#3B82F6" stroke-width="1.5" stroke-dasharray="4 3"/>
+  <text x="738" y="409" font-size="8" fill="#475569">Top 1%</text>
+  <line x1="790" y1="406" x2="808" y2="406" stroke="#FF1E38" stroke-width="2"/>
+  <text x="814" y="409" font-size="8" fill="#475569">越界区间</text>
+</svg>

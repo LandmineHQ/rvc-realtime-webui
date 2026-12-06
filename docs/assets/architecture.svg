@@ -1,0 +1,169 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 560" width="1120" height="560" role="img" aria-label="系统架构与数据流" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif">
+  <rect width="1120" height="560" fill="#F8FAFC"/>
+
+  <defs>
+    <marker id="aArrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M0 0 L10 5 L0 10 z" fill="#64748B"/>
+    </marker>
+    <marker id="aArrowPurple" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M0 0 L10 5 L0 10 z" fill="#7C3AED"/>
+    </marker>
+    <marker id="aArrowDash" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M0 0 L10 5 L0 10 z" fill="#3B82F6"/>
+    </marker>
+  </defs>
+
+  <!-- LAYER 1: network audio -->
+  <rect x="16" y="14" width="292" height="532" rx="16" fill="#FFFFFF" stroke="#E2E8F0"/>
+  <text x="38" y="42" font-size="11" font-weight="700" fill="#0F172A">网络音频层</text>
+  <text x="38" y="58" font-size="8.5" fill="#64748B">UDP 6980 · VBAN</text>
+  <line x1="38" y1="68" x2="286" y2="68" stroke="#F1F5F9"/>
+
+  <rect x="38" y="82" width="248" height="76" rx="10" fill="#EFF6FF" stroke="#BFDBFE"/>
+  <text x="54" y="102" font-size="10" font-weight="600" fill="#1E3A8A">远端调音台 / DAW</text>
+  <text x="54" y="118" font-size="8.5" fill="#1D4ED8">VBAN StreamOut / StreamIn</text>
+  <text x="54" y="136" font-size="8.5" fill="#3B82F6" font-family="ui-monospace, Consolas, monospace">192.0.2.10:6980</text>
+  <text x="54" y="150" font-size="8" fill="#64748B">S16LE · 48 kHz · 2ch</text>
+
+  <path d="M162 158 L162 186" stroke="#64748B" stroke-width="1.4" marker-end="url(#aArrow)"/>
+  <path d="M178 186 L178 158" stroke="#64748B" stroke-width="1.4" marker-end="url(#aArrow)"/>
+  <text x="196" y="176" font-size="8" fill="#64748B">双向 UDP</text>
+
+  <path d="M308 232 L330 232" stroke="#64748B" stroke-width="1.4" marker-end="url(#aArrow)"/>
+  <path d="M330 244 L308 244" stroke="#64748B" stroke-width="1.4" marker-end="url(#aArrow)"/>
+
+  <rect x="38" y="192" width="248" height="104" rx="10" fill="#F8FAFC" stroke="#E2E8F0"/>
+  <text x="54" y="212" font-size="10" font-weight="600" fill="#0F172A">PipeWire 虚拟节点</text>
+  <text x="54" y="232" font-size="8.5" fill="#475569" font-family="ui-monospace, Consolas, monospace">rvc_vban_in</text>
+  <text x="54" y="246" font-size="8" fill="#64748B">接收侧，暴露 monitor 源</text>
+  <text x="54" y="266" font-size="8.5" fill="#475569" font-family="ui-monospace, Consolas, monospace">rvc_vban_out</text>
+  <text x="54" y="280" font-size="8" fill="#64748B">发送侧，承接推理输出</text>
+  <line x1="54" y1="254" x2="270" y2="254" stroke="#F1F5F9"/>
+
+  <rect x="38" y="310" width="248" height="86" rx="10" fill="#FFFFFF" stroke="#E2E8F0"/>
+  <text x="54" y="330" font-size="9.5" font-weight="600" fill="#0F172A">设备枚举</text>
+  <text x="54" y="348" font-size="8.5" fill="#475569">PortAudio 主机 API</text>
+  <text x="54" y="364" font-size="8" fill="#64748B">PulseAudio / WASAPI / ASIO</text>
+  <text x="54" y="382" font-size="8" fill="#94A3B8">采样率来源：模型或设备</text>
+
+  <rect x="38" y="430" width="248" height="100" rx="10" fill="#FFFBEB" stroke="#FDE68A"/>
+  <text x="54" y="450" font-size="9.5" font-weight="600" fill="#92400E">配置落盘</text>
+  <text x="54" y="468" font-size="8.5" fill="#B45309" font-family="ui-monospace, Consolas, monospace">vban.env</text>
+  <text x="54" y="484" font-size="8" fill="#B45309">→ PipeWire drop-in 渲染</text>
+  <text x="54" y="500" font-size="8" fill="#B45309">→ 重新加载用户级服务</text>
+  <text x="54" y="518" font-size="8" fill="#92400E">脚本：apply_vban_config.sh</text>
+
+  <!-- LAYER 2: realtime engine -->
+  <rect x="330" y="14" width="450" height="532" rx="16" fill="#FFFFFF" stroke="#E2E8F0"/>
+  <text x="352" y="42" font-size="11" font-weight="700" fill="#0F172A">实时引擎层</text>
+  <text x="352" y="58" font-size="8.5" fill="#64748B">PortAudio 回调 + 独立推理线程</text>
+  <line x1="352" y1="68" x2="758" y2="68" stroke="#F1F5F9"/>
+
+  <rect x="352" y="82" width="192" height="82" rx="10" fill="#F5F3FF" stroke="#DDD6FE"/>
+  <text x="368" y="102" font-size="9.5" font-weight="600" fill="#6D28D9">音频回调线程</text>
+  <text x="368" y="120" font-size="8.5" fill="#6D28D9" font-family="ui-monospace, Consolas, monospace">io_block_frame = 960</text>
+  <text x="368" y="136" font-size="8" fill="#7C3AED">20 ms 周期 · 7,680 B / 块</text>
+  <text x="368" y="152" font-size="8" fill="#64748B">只做环形缓冲读写，不做推理</text>
+
+  <rect x="566" y="82" width="192" height="82" rx="10" fill="#EFF6FF" stroke="#BFDBFE"/>
+  <text x="582" y="102" font-size="9.5" font-weight="600" fill="#1E3A8A">_AudioRing 双环</text>
+  <text x="582" y="120" font-size="8.5" fill="#1D4ED8">输入环 / 输出环</text>
+  <text x="582" y="136" font-size="8" fill="#3B82F6">样本守恒：仅在余量超过两块时丢弃</text>
+  <text x="582" y="152" font-size="8" fill="#64748B">输出环带预充，欠载计数可观测</text>
+
+  <path d="M544 123 L566 123" stroke="#64748B" stroke-width="1.4" marker-end="url(#aArrow)"/>
+  <path d="M620 164 L620 190" stroke="#64748B" stroke-width="1.4" marker-end="url(#aArrow)"/>
+
+  <rect x="452" y="192" width="216" height="52" rx="10" fill="#FFFFFF" stroke="#E2E8F0"/>
+  <text x="468" y="212" font-size="9.5" font-weight="600" fill="#0F172A">推理线程 rvc-infer</text>
+  <text x="468" y="230" font-size="8.5" fill="#475569">按 block_frame 取块，结果写入输出环</text>
+
+  <!-- pipeline chain: row 1 left to right, row 2 right to left -->
+  <text x="352" y="274" font-size="9" font-weight="600" fill="#475569">单块推理管线</text>
+
+  <rect x="352" y="284" width="124" height="46" rx="8" fill="#F5F3FF" stroke="#DDD6FE"/>
+  <text x="414" y="302" font-size="8.5" font-weight="600" fill="#6D28D9" text-anchor="middle">HuBERT</text>
+  <text x="414" y="317" font-size="7.5" fill="#7C3AED" text-anchor="middle">内容特征</text>
+
+  <rect x="493" y="284" width="124" height="46" rx="8" fill="#F5F3FF" stroke="#DDD6FE"/>
+  <text x="555" y="302" font-size="8.5" font-weight="600" fill="#6D28D9" text-anchor="middle">F0 提取</text>
+  <text x="555" y="317" font-size="7.5" fill="#7C3AED" text-anchor="middle">rmvpe / fcpe / pm</text>
+
+  <rect x="634" y="284" width="124" height="46" rx="8" fill="#F5F3FF" stroke="#DDD6FE"/>
+  <text x="696" y="302" font-size="8.5" font-weight="600" fill="#6D28D9" text-anchor="middle">FAISS 检索</text>
+  <text x="696" y="317" font-size="7.5" fill="#7C3AED" text-anchor="middle">近邻特征替换</text>
+
+  <rect x="634" y="342" width="124" height="46" rx="8" fill="#ECFDF5" stroke="#A7F3D0"/>
+  <text x="696" y="360" font-size="8.5" font-weight="600" fill="#047857" text-anchor="middle">合成器</text>
+  <text x="696" y="375" font-size="7.5" fill="#047857" text-anchor="middle">生成波形</text>
+
+  <rect x="493" y="342" width="124" height="46" rx="8" fill="#ECFDF5" stroke="#A7F3D0"/>
+  <text x="555" y="360" font-size="8.5" font-weight="600" fill="#047857" text-anchor="middle">SOLA</text>
+  <text x="555" y="375" font-size="7.5" fill="#047857" text-anchor="middle">交叉淡化拼接</text>
+
+  <rect x="352" y="342" width="124" height="46" rx="8" fill="#ECFDF5" stroke="#A7F3D0"/>
+  <text x="414" y="360" font-size="8.5" font-weight="600" fill="#047857" text-anchor="middle">降噪与混音</text>
+  <text x="414" y="375" font-size="7.5" fill="#047857" text-anchor="middle">TorchGate · RMS</text>
+
+  <path d="M476 307 L493 307" stroke="#94A3B8" stroke-width="1.2" marker-end="url(#aArrow)"/>
+  <path d="M617 307 L634 307" stroke="#94A3B8" stroke-width="1.2" marker-end="url(#aArrow)"/>
+  <path d="M696 330 L696 342" stroke="#94A3B8" stroke-width="1.2" marker-end="url(#aArrow)"/>
+  <path d="M634 365 L617 365" stroke="#94A3B8" stroke-width="1.2" marker-end="url(#aArrow)"/>
+  <path d="M493 365 L476 365" stroke="#94A3B8" stroke-width="1.2" marker-end="url(#aArrow)"/>
+
+  <rect x="352" y="404" width="406" height="52" rx="10" fill="#F8FAFC" stroke="#E2E8F0"/>
+  <text x="368" y="424" font-size="9" font-weight="600" fill="#0F172A">参数边界</text>
+  <text x="368" y="442" font-size="8" fill="#475569">热参数 9 项随块读取；结构性参数 10 项触发缓冲重建</text>
+
+  <rect x="352" y="470" width="406" height="60" rx="10" fill="#FFFFFF" stroke="#E2E8F0"/>
+  <text x="368" y="490" font-size="9" font-weight="600" fill="#0F172A">缓冲几何</text>
+  <text x="368" y="507" font-size="8" fill="#475569" font-family="ui-monospace, Consolas, monospace">block 280 ms · crossfade 80 ms</text>
+  <text x="368" y="522" font-size="8" fill="#475569" font-family="ui-monospace, Consolas, monospace">extra 2.0 s · SOLA 搜索 10 ms</text>
+
+  <!-- LAYER 3: telemetry -->
+  <rect x="800" y="326" width="304" height="220" rx="16" fill="#FFFFFF" stroke="#E2E8F0"/>
+  <text x="822" y="354" font-size="11" font-weight="700" fill="#0F172A">带外遥测层</text>
+  <text x="822" y="370" font-size="8.5" fill="#64748B">独立线程 · 1 Hz 采样</text>
+  <line x1="822" y1="380" x2="1082" y2="380" stroke="#F1F5F9"/>
+
+  <rect x="822" y="394" width="260" height="66" rx="9" fill="#F8FAFC" stroke="#E2E8F0"/>
+  <text x="836" y="412" font-size="9" font-weight="600" fill="#0F172A">GpuSampler</text>
+  <text x="836" y="428" font-size="8" fill="#475569" font-family="ui-monospace, Consolas, monospace">/sys/class/drm/card0/device/</text>
+  <text x="836" y="444" font-size="8" fill="#64748B">占用率 · VRAM · 共享内存 · 频率</text>
+  <text x="1068" y="412" font-size="7.5" fill="#94A3B8" text-anchor="end">sysfs</text>
+
+  <rect x="822" y="470" width="260" height="66" rx="9" fill="#F8FAFC" stroke="#E2E8F0"/>
+  <text x="836" y="488" font-size="9" font-weight="600" fill="#0F172A">VbanMonitor</text>
+  <text x="836" y="504" font-size="8" fill="#475569" font-family="ui-monospace, Consolas, monospace">/proc/net/snmp · /proc/net/udp</text>
+  <text x="836" y="520" font-size="8" fill="#64748B">RTT 百分位 · 丢包 · 收发速率</text>
+  <text x="1068" y="488" font-size="7.5" fill="#94A3B8" text-anchor="end">ICMP + 计数器</text>
+
+
+  <!-- LAYER 4: control plane -->
+  <rect x="800" y="14" width="304" height="292" rx="16" fill="#FFFFFF" stroke="#E2E8F0"/>
+  <text x="822" y="42" font-size="11" font-weight="700" fill="#0F172A">控制平面</text>
+  <text x="822" y="58" font-size="8.5" fill="#64748B">REST + 静态单页应用</text>
+  <line x1="822" y1="68" x2="1082" y2="68" stroke="#F1F5F9"/>
+
+  <rect x="822" y="82" width="260" height="90" rx="10" fill="#F5F3FF" stroke="#DDD6FE"/>
+  <text x="838" y="102" font-size="9.5" font-weight="600" fill="#6D28D9">realtime_server.py</text>
+  <text x="838" y="120" font-size="8" fill="#6D28D9" font-family="ui-monospace, Consolas, monospace">/api/status · /api/params</text>
+  <text x="838" y="136" font-size="8" fill="#6D28D9" font-family="ui-monospace, Consolas, monospace">/api/start · /api/vban/*</text>
+  <text x="838" y="152" font-size="8" fill="#6D28D9" font-family="ui-monospace, Consolas, monospace">/api/profile</text>
+  <text x="838" y="166" font-size="7.5" fill="#7C3AED">参数校验与快照聚合</text>
+
+  <rect x="822" y="182" width="260" height="48" rx="10" fill="#F8FAFC" stroke="#E2E8F0"/>
+  <text x="838" y="201" font-size="9" font-weight="600" fill="#0F172A">vban_manager.py</text>
+  <text x="838" y="218" font-size="8" fill="#475569">归一化校验 · drop-in 渲染 · 诊断采集</text>
+
+  <rect x="822" y="240" width="260" height="50" rx="10" fill="#FFFFFF" stroke="#E2E8F0"/>
+  <text x="838" y="259" font-size="9" font-weight="600" fill="#0F172A">realtime_web/dist</text>
+  <text x="838" y="276" font-size="8" fill="#475569">React 单页应用 · 相对资源路径托管</text>
+
+  <path d="M780 122 L800 122" stroke="#7C3AED" stroke-width="1.4" marker-end="url(#aArrowPurple)"/>
+  <path d="M800 132 L780 132" stroke="#7C3AED" stroke-width="1.4" marker-end="url(#aArrowPurple)"/>
+  <text x="790" y="114" font-size="7.5" fill="#7C3AED" text-anchor="middle">HTTP</text>
+
+  <path d="M952 326 L952 306" stroke="#3B82F6" stroke-width="1.3" stroke-dasharray="4 3" marker-end="url(#aArrowDash)"/>
+  <text x="962" y="321" font-size="7.5" fill="#3B82F6">快照</text>
+</svg>

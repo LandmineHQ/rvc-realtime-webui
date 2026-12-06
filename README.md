@@ -1,137 +1,126 @@
 <div align="center">
 
-<h1>Retrieval-based-Voice-Conversion-WebUI</h1>
-简单易用的 语音音色转换/变声器 框架<br><br>
+<h1>Retrieval-based Voice Conversion WebUI</h1>
 
-[![madewithlove](https://img.shields.io/badge/made_with-%E2%9D%A4-red?style=for-the-badge&labelColor=orange
-)](https://github.com/RVC-Project/Retrieval-based-Voice-Conversion-WebUI)
+检索式语音转换框架，提供实时变声控制台、训练与离线推理界面、命令行工具与 VST 插件<br>
 
-<img src="https://counter.seku.su/cmoe?name=rvc&theme=r34" /><br>
+[![License](https://img.shields.io/badge/LICENSE-MIT-7C3AED.svg?style=for-the-badge)](./LICENSE)
+[![Python](https://img.shields.io/badge/PYTHON-3.12-3B82F6.svg?style=for-the-badge)](https://www.python.org/)
+[![PyTorch](https://img.shields.io/badge/PYTORCH-2.7.1-00D26A.svg?style=for-the-badge)](https://pytorch.org/)
+[![Models](https://img.shields.io/badge/MODELS-HuggingFace-F59E0B.svg?style=for-the-badge)](https://huggingface.co/lj1995/VoiceConversionWebUI/tree/main)
 
-[![Licence](https://img.shields.io/badge/LICENSE-MIT-green.svg?style=for-the-badge)](https://github.com/RVC-Project/Retrieval-based-Voice-Conversion-WebUI/blob/main/LICENSE)
-[![Huggingface](https://img.shields.io/badge/🤗%20-Models-yellow.svg?style=for-the-badge)](https://huggingface.co/lj1995/VoiceConversionWebUI/tree/main/)
-
-
-[**更新日志**](./docs/cn/Changelog_CN.md) | [**常见问题解答**](https://github.com/RVC-Project/Retrieval-based-Voice-Conversion-WebUI/wiki/%E5%B8%B8%E8%A7%81%E9%97%AE%E9%A2%98%E8%A7%A3%E7%AD%94) | [**AutoDL·5毛钱训练AI歌手**](https://github.com/RVC-Project/Retrieval-based-Voice-Conversion-WebUI/wiki/Autodl%E8%AE%AD%E7%BB%83RVC%C2%B7AI%E6%AD%8C%E6%89%8B%E6%95%99%E7%A8%8B) | [**对照实验记录**](https://github.com/RVC-Project/Retrieval-based-Voice-Conversion-WebUI/wiki/%E5%AF%B9%E7%85%A7%E5%AE%9E%E9%AA%8C%C2%B7%E5%AE%9E%E9%AA%8C%E8%AE%B0%E5%BD%95) | [**在线演示**](https://modelscope.cn/studios/FlowerCry/RVCv2demo)
+[**更新日志**](./docs/cn/Changelog_CN.md) · [**常见问题解答**](https://github.com/RVC-Project/Retrieval-based-Voice-Conversion-WebUI/wiki/%E5%B8%B8%E8%A7%81%E9%97%AE%E9%A2%98%E8%A7%A3%E7%AD%94) · [**对照实验记录**](https://github.com/RVC-Project/Retrieval-based-Voice-Conversion-WebUI/wiki/%E5%AF%B9%E7%85%A7%E5%AE%9E%E9%AA%8C%C2%B7%E5%AE%9E%E9%AA%8C%E8%AE%B0%E5%BD%95)
 
 [**English**](./docs/en/README.en.md) | [**中文简体**](./README.md) | [**日本語**](./docs/jp/README.ja.md) | [**한국어**](./docs/kr/README.ko.md) ([**韓國語**](./docs/kr/README.ko.han.md)) | [**Français**](./docs/fr/README.fr.md) | [**Türkçe**](./docs/tr/README.tr.md) | [**Português**](./docs/pt/README.pt.md)
 
 </div>
 
-> 底模使用接近50小时的开源高质量VCTK训练集训练，无版权方面的顾虑，请大家放心使用
+> 底模使用接近 50 小时的开源高质量 VCTK 训练集训练，无版权方面的顾虑。
 
-> 请期待RVCv3的底模，参数更大，数据更大，效果更好，基本持平的推理速度，需要训练数据量更少。
+> 请期待 RVCv3 的底模，参数更大，数据更大，效果更好，基本持平的推理速度，需要训练数据量更少。
 
-<table>
-   <tr>
-		<td align="center">训练推理界面</td>
-		<td align="center">实时变声界面</td>
-	</tr>
-  <tr>
-		<td align="center"><img src="https://github.com/RVC-Project/Retrieval-based-Voice-Conversion-WebUI/assets/129054828/092e5c12-0d49-4168-a590-0b0ef6a4f630"></td>
-    <td align="center"><img src="https://github.com/RVC-Project/Retrieval-based-Voice-Conversion-WebUI/assets/129054828/730b4114-8805-44a1-ab1a-04668f3c30a6"></td>
-	</tr>
-	<tr>
-		<td align="center">go-webui.bat</td>
-		<td align="center">go-realtime_gui.bat</td>
-	</tr>
-  <tr>
-    <td align="center">可以自由选择想要执行的操作。</td>
-		<td align="center">我们已经实现端到端170ms延迟。如使用ASIO输入输出设备，已能实现端到端90ms延迟，但非常依赖硬件驱动支持。</td>
-	</tr>
-</table>
+## 概览
 
-## 简介
-本仓库具有以下特点
-+ 使用top1检索替换输入源特征为训练集特征来杜绝音色泄漏
-+ 即便在相对较差的显卡上也能快速训练
-+ 使用少量数据进行训练也能得到较好结果(推荐至少收集10分钟低底噪语音数据)
-+ 可以通过模型融合来改变音色(借助ckpt处理选项卡中的ckpt-merge)
-+ 简单易用的网页界面
-+ 可调用pymss/MSST模型来快速分离人声和伴奏
-+ 使用最先进的[人声音高提取算法InterSpeech2023-RMVPE](#参考项目)根绝哑音问题，速度快、资源占用小
-+ A卡/I卡使用 CPU 依赖方案；Windows 可使用 DirectML，Linux 使用 CPU
+本仓库在 RVC 的离线能力之上，补齐了一条面向常驻运行的实时链路：音频经 VBAN（Voicemeeter Audio Network，UDP `6980`）在局域网内进出，由 PipeWire 虚拟节点承接，PortAudio 回调与推理线程通过环形缓冲解耦，控制平面与遥测通道完全带外。浏览器侧是一个 React 控制台，可以在播放不中断的前提下调整变声参数，并实时观察引擎、GPU 与网络链路的状态。
 
-点此查看我们的[演示视频](https://www.bilibili.com/video/BV1pm4y1z7Gm/) !
+![实时变声控制台总览](./docs/assets/overview-console.svg)
 
-## 环境配置
+控制台由五个功能区组成：
 
-本分支面向 **Python 3.12 x64**，请先进入仓库根目录。Ubuntu 推荐使用 Ubuntu 24.04 x86_64。
+| 编号 | 区域 | 职责 |
+| :--- | :--- | :--- |
+| ① | 分区导航与主题 | 六个配置分区切换，亮色 / 暗色 / 跟随设备三态主题 |
+| ② | 引擎控制 | 启动、停止、重启实时音频流，显示当前采样率与通道数 |
+| ③ | 五列实时遥测 | 采样率与电平、算法延迟、推理与 SOLA 与回调、GPU 占用与显存、VBAN 链路红绿灯 |
+| ④ | 参数配置区 | 热参数即时下发，结构性参数变更后自动重建缓冲并重启音频流 |
+| ⑤ | VBAN 链路摘要 | 流名、收发状态、Bottom 1% 延迟与丢包计数 |
 
-### Ubuntu 24.04
+六个配置分区的职责划分如下：
+
+| 分区 | 内容 |
+| :--- | :--- |
+| 音色模型 | `.pth` 权重与同名 `.index` 检索索引的选择，两者按同名规则自动配对 |
+| 音频设备 | 主机 API、采样率来源、输入输出设备、WASAPI 独占开关 |
+| VBAN | 状态监控与配置诊断两个页签，含发包速率、丢包与路由日志 |
+| 降噪 | 噪声门阈值与输入、输出双向降噪的串联顺序 |
+| 常规 | 输出模式、变调、共振峰、检索比率、混音比率、音高提取方法 |
+| 性能 | 块长、交叉淡化长度、上下文长度与推理预算 |
+
+## 快速开始
+
+以下流程以 `uv` 为主线。`uv` 负责解释器与依赖的解析，`uv run` 负责在仓库自带的 `.venv` 中执行入口命令。
+
+### 0. 前置条件
+
+需要 Python 3.12 x64 与 `uv`。Ubuntu 建议 24.04 x86_64。
 
 ```bash
+# Linux / macOS
+curl -LsSf https://astral.sh/uv/install.sh | sh
+
+# Windows PowerShell
+powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
+```
+
+系统级音频与媒体依赖：
+
+```bash
+# Ubuntu / Debian
 sudo apt update
-sudo apt install -y python3.12 python3.12-venv python3.12-dev ffmpeg unzip libsndfile1 libportaudio2
-
-python3.12 -m venv .venv
-source .venv/bin/activate
-python -m pip install --upgrade pip setuptools wheel
+sudo apt install -y python3.12 python3.12-venv python3.12-dev \
+  ffmpeg unzip libsndfile1 libportaudio2
 ```
 
-### Windows
+Windows 用户需自行准备 FFmpeg，把 `ffmpeg.exe` 与 `ffprobe.exe` 放入仓库根目录：
 
-安装 Python 3.12 x64 后创建虚拟环境：
+- [ffmpeg.exe](https://huggingface.co/lj1995/VoiceConversionWebUI/resolve/main/ffmpeg.exe?download=true)
+- [ffprobe.exe](https://huggingface.co/lj1995/VoiceConversionWebUI/resolve/main/ffprobe.exe?download=true)
 
-```powershell
-py -3.12 -m venv .venv
-.venv\Scripts\activate
-python -m pip install --upgrade pip setuptools wheel
-```
-
-### 按硬件选择依赖
-
-| 硬件 | 安装方式 |
-| --- | --- |
-| CPU、AMD、Intel | 使用 `requirments_cpu_py312.txt`；Windows 可使用 DirectML，Linux 使用 CPU |
-| NVIDIA RTX 50 系 | 先安装 CUDA 12.8 版 Torch，再安装 `requirments_cu128_py312.txt` |
-| NVIDIA RTX 50 系以前 | 先安装 CUDA 11.8 版 Torch，再安装 `requirments_cu118_py312.txt` |
-
-#### CPU、AMD、Intel
+### 1. 获取仓库并创建环境
 
 ```bash
-python -m pip install -r requirments_cpu_py312.txt
+git clone <repository-url>
+cd Retrieval-based-Voice-Conversion-WebUI
+uv venv --python 3.12
 ```
 
-#### NVIDIA RTX 50 系：两阶段安装
+`uv venv` 在仓库根目录生成 `.venv`。此后所有 `uv run` 命令都会自动发现并使用该环境。
+
+### 2. 按硬件安装依赖
+
+`pyproject.toml` 把 PyTorch 与推理后端拆成四个可选依赖组，`--torch-backend` 让 `uv` 在同一次解析中选中匹配的轮子，无需再分两阶段手工安装。
 
 ```bash
-python -m pip install torch==2.7.1+cu128 torchaudio==2.7.1+cu128 \
-  --index-url https://download.pytorch.org/whl/cu128 \
-  --extra-index-url https://pypi.org/simple
-python -m pip install -r requirments_cu128_py312.txt
+# NVIDIA RTX 50 系与更新的架构（CUDA 12.8）
+uv pip install --torch-backend=cu128 -e ".[cu128]"
+
+# NVIDIA RTX 50 系以前（CUDA 11.8）
+uv pip install --torch-backend=cu118 -e ".[cu118]"
+
+# AMD ROCm（以 ROCm 6.3 为例）
+uv pip install --torch-backend=rocm6.3 -e ".[rocm]"
+
+# CPU；Windows 上同时启用 DirectML
+uv pip install --torch-backend=cpu -e ".[cpu]"
 ```
 
-#### NVIDIA RTX 50 系以前：两阶段安装
+该文件同时设置了 `[tool.uv] managed = false`。这不是可选项：`torchfcpe` 与 `local-attention` 的元数据硬依赖 `torch`，若让 `uv` 接管同步，裸 `uv run` 会用 PyPI 的通用轮子覆盖掉按硬件安装的 CUDA、ROCm 或 DirectML 版本。
+
+仍然可以使用传统的清单文件安装，两者等价：
 
 ```bash
-python -m pip install torch==2.7.1+cu118 torchaudio==2.7.1+cu118 \
-  --index-url https://download.pytorch.org/whl/cu118 \
-  --extra-index-url https://pypi.org/simple
-python -m pip install -r requirments_cu118_py312.txt
+python -m pip install -r requirments_cu128_py312.txt   # 或 cu118 / cpu
 ```
 
-检查 Torch 与 CUDA 状态：
+安装完成后核对后端：
 
 ```bash
-python -c "import torch; print('torch:', torch.__version__); print('cuda:', torch.version.cuda); print('cuda available:', torch.cuda.is_available())"
+uv run python -c "import torch; print(torch.__version__); print(torch.cuda.is_available())"
 ```
 
+### 3. 准备底模与音色
 
-### 修改下载源
-
-三个 `requirments_*.txt` 顶部已经包含下载源。中国大陆用户可保留默认镜像；需要使用官方源时，只替换 `--index-url` 和 `--extra-index-url`，保留包版本、CUDA 后缀和两阶段顺序。
-
-| Default mirror | Official source |
-| --- | --- |
-| `https://mirrors.pku.edu.cn/pypi/simple` | `https://pypi.org/simple` |
-| `https://mirrors.nju.edu.cn/pytorch/whl/cpu` | `https://download.pytorch.org/whl/cpu` |
-| `https://mirrors.nju.edu.cn/pytorch/whl/cu118` | `https://download.pytorch.org/whl/cu118` |
-| `https://mirrors.nju.edu.cn/pytorch/whl/cu128` | `https://download.pytorch.org/whl/cu128` |
-
-## 模型与运行目录
-
-WebUI 会自动创建运行目录。模型请从 [Hugging Face 模型仓库](https://huggingface.co/lj1995/VoiceConversionWebUI/tree/main) 下载，并保持以下路径：
+WebUI 会自动创建运行目录。底模从 [Hugging Face 模型仓库](https://huggingface.co/lj1995/VoiceConversionWebUI/tree/main) 下载，并保持下列路径：
 
 ```text
 assets/
@@ -143,90 +132,267 @@ assets/
 ├── pretrained/
 ├── pretrained_v2/
 ├── pymss_weights/
-├── weights/        # user RVC .pth models
-└── indices/        # user .index files
+├── weights/        # 用户音色 .pth
+└── indices/        # 用户检索索引 .index
 logs/
-└── mute/           # training silence samples
-
-# Exact paths used by the code
-assets/hubert_base/config.json
-assets/hubert_base/preprocessor_config.json
-assets/hubert_base/pytorch_model.bin
-assets/rmvpe/rmvpe.pt
-assets/pretrained/*.pth
-assets/pretrained_v2/*.pth
-assets/pymss_weights/*
-assets/weights/*.pth
-assets/indices/*.index
-logs/mute/*
+└── mute/           # 训练用静音样本
 ```
 
-### 下载模型
-
 ```bash
-python -m pip install --upgrade huggingface_hub
-
-# Required for inference and feature extraction
-hf download lj1995/VoiceConversionWebUI --revision main \
+uv run hf download lj1995/VoiceConversionWebUI --revision main \
   --include "hubert_base/*" --local-dir assets
-hf download lj1995/VoiceConversionWebUI rmvpe.pt --revision main \
+uv run hf download lj1995/VoiceConversionWebUI rmvpe.pt --revision main \
   --local-dir assets/rmvpe
 
-# Required for v1/v2 training
-hf download lj1995/VoiceConversionWebUI --revision main \
+# 训练 v1 / v2 时另需
+uv run hf download lj1995/VoiceConversionWebUI --revision main \
   --include "pretrained/*" "pretrained_v2/*" --local-dir assets
-hf download lj1995/VoiceConversionWebUI mute.zip --revision main \
+uv run hf download lj1995/VoiceConversionWebUI mute.zip --revision main \
   --local-dir .model-downloads
-python -m zipfile -e .model-downloads/mute.zip logs
+uv run python -m zipfile -e .model-downloads/mute.zip logs
 
-# Required only for pymss/MSST vocal separation
-hf download lj1995/VoiceConversionWebUI --revision main \
+# 仅人声分离功能需要
+uv run hf download lj1995/VoiceConversionWebUI --revision main \
   --include "pymss_weights/*" --local-dir assets
 ```
 
-仅 Windows AMD/Intel DirectML 环境还需要：
+仅 Windows 的 DirectML 环境还需要 ONNX 版音高模型：
 
 ```bash
-hf download lj1995/VoiceConversionWebUI rmvpe.onnx --revision main \
+uv run hf download lj1995/VoiceConversionWebUI rmvpe.onnx --revision main \
   --local-dir assets/rmvpe
 ```
 
-### FFmpeg
+用户音色放入 `assets/weights/`，检索索引放入 `assets/indices/`，两者同名即可自动配对。
 
-Ubuntu 已在前面的系统依赖命令中安装 FFmpeg。Windows 用户可把下面两个文件放到项目根目录：
-
-- [ffmpeg.exe](https://huggingface.co/lj1995/VoiceConversionWebUI/resolve/main/ffmpeg.exe?download=true)
-- [ffprobe.exe](https://huggingface.co/lj1995/VoiceConversionWebUI/resolve/main/ffprobe.exe?download=true)
-
-## 开始使用
-
-启动 WebUI：
+### 4. 启动实时推理 WebUI
 
 ```bash
-python webui.py
+uv run start
 ```
 
-无桌面的 Ubuntu 服务器：
+服务默认监听 `0.0.0.0:8765`，浏览器打开 `http://<主机地址>:8765` 即可进入控制台。
+
+常用参数：
 
 ```bash
-python webui.py --noautoopen
+uv run start --host 127.0.0.1 --port 9000
+uv run start --autostart-vc          # 服务启动后立即开始变声
 ```
 
-默认服务监听端口为 `7865`。用户自己的 `.pth` 模型放入 `assets/weights/`，`.index` 文件放入 `assets/indices/`。
+在 ROCm 核显上运行需要声明架构兼容版本，并关闭 HIP Graph：
+
+```bash
+HSA_OVERRIDE_GFX_VERSION=11.0.2 RVC_CUDA_GRAPH=0 uv run start
+```
+
+`HSA_OVERRIDE_GFX_VERSION` 的具体取值随 GPU 架构而定，RDNA3 核显为 `11.0.2`。
+
+### 5. 其他入口
+
+```bash
+uv run python webui.py --noautoopen   # 训练与离线推理界面，端口 7865
+uv run rvc-cli --help                 # 离线命令行转换
+uv run python realtime_gui.py         # 桌面实时窗口
+```
+
+VST2 / VST3 插件为独立的 CMake 工程，见 [RVCRealtimeVST/README.md](./RVCRealtimeVST/README.md)。
+
+## 核心功能
+
+### 实时变声与参数分层
+
+实时链路的参数按生效代价分为两层。热参数在音频回调中逐块读取，经 `PATCH /api/params` 下发后于下一块生效，播放不中断；结构性参数决定缓冲分配，变更后会重建缓冲并自动重启音频流。
+
+![实时变声与参数分层](./docs/assets/feature-realtime-voice.svg)
+
+热参数共 9 项：输出模式、变调、共振峰、检索比率、混音比率、音高提取方法、噪声门阈值与输入、输出双向降噪。结构性参数共 10 项：音色权重与索引路径、主机 API、WASAPI 独占、输入输出设备、采样率来源，以及块长、交叉淡化长度、上下文长度三个缓冲几何参数。
+
+界面上每个参数的中文名后都跟随一个等宽标签，标注其在 `configs/config.json` 中的原始键名，便于直接对照配置与日志。
+
+### VBAN 网络音频流与状态监控
+
+VBAN 页面分为状态监控与配置诊断两个页签。状态监控采用类似 Uptime Kuma 的呈现方式：顶部为链路横幅与可用率，中部为关键指标，下部可在胶囊格与曲线图之间切换。胶囊格按秒聚合成高饱和的红绿格子，曲线图同时绘制 Bottom 1%、Average 与 Top 1% 三条延迟序列。顶栏的 VBAN 列只显示 Bottom 1%，并以红绿灯标示稳定性：数值稳定时显示绿色，越界时转为高饱和红色并附上不稳定原因。
+
+![VBAN 状态监控](./docs/assets/feature-vban-monitor.svg)
+
+配置诊断页负责写入与验证。表单字段经归一化校验后写入 `vban.env`，由 `vban_manager.py` 渲染成 PipeWire drop-in 并重载用户级服务；诊断区同时给出本机接口、监听端口、PipeWire 节点、systemd 单元状态与路由日志尾部。
+
+### 低开销 GPU 与引擎遥测
+
+遥测全部走带外线程，与音频回调无共享锁。GPU 数据直接读 Linux sysfs，不调用 GPU 运行时，因此采样本身不引入驱动侧开销；显存同时读取专用显存（VRAM）与共享内存（GTT）两个计数器，在统一内存核显上，推理权重主要落在 GTT 中。
+
+![GPU 与引擎实时遥测](./docs/assets/feature-gpu-telemetry.svg)
+
+`GET /api/status` 返回聚合快照，`POST /api/profile?samples=N` 触发一次分段耗时剖析，给出特征提取、音高、合成器、SOLA 等阶段的占比，用于定位单块推理的瓶颈。
+
+### 多形态运行入口
+
+四种入口共享同一套推理实现与音色资产，区别只在宿主形态与调度方式。
+
+![多形态运行入口](./docs/assets/feature-ecosystem.svg)
+
+## 系统架构
+
+![系统架构与数据流](./docs/assets/architecture.svg)
+
+数据自左向右穿过四层：
+
+1. **网络音频层**：远端调音台以 VBAN 双向收发，PipeWire 的 `rvc_vban_in` 与 `rvc_vban_out` 两个虚拟节点承接网络侧音频，配置由 `vban.env` 渲染为 drop-in 后生效。
+2. **实时引擎层**：PortAudio 以约 20 ms 为周期回调，输入与输出各经一个环形缓冲，与独立的推理线程衔接。推理线程按块取出输入，依次完成 HuBERT 特征提取、音高提取、FAISS 近邻检索、合成器生成、SOLA 拼接与降噪混音，再写入输出环。
+3. **带外遥测层**：`GpuSampler` 读取 sysfs 的占用率、显存、共享内存与核心频率；`VbanMonitor` 读取内核 UDP 计数器并做 ICMP 往返测量，按滑动窗口给出百分位统计。
+4. **控制平面**：FastAPI 提供参数校验与快照聚合，`vban_manager.py` 负责网络配置的归一化与落盘，`realtime_web/dist` 作为静态资源托管。
+
+三处工程约束值得单独说明。回调块不能取 `block_time`：PulseAudio 与 PipeWire-Pulse 的单次写入共享内存块上限为 65,472 字节，48 kHz 立体声 float32 即 8,184 帧，超出后写操作被静默拒绝并产生数字静音，故回调固定为约 20 ms。推理线程只在输入余量超过两个块时才丢弃余量，保证长期输入输出帧数相等，否则比例非整数时会持续丢帧。停流先 `stop()` 后 `close()`，避免未完成的写操作触发共享内存引用计数断言。
+
+### REST 接口
+
+| 方法 | 路径 | 用途 |
+| :--- | :--- | :--- |
+| GET | `/api/status` | 引擎与遥测聚合快照 |
+| GET | `/api/models` | 可用权重与索引列表 |
+| GET | `/api/devices` | 主机 API 与设备枚举，可按 `hostapi` 过滤 |
+| POST | `/api/devices/reload` | 重新枚举音频设备 |
+| PATCH | `/api/params` | 下发热参数或结构性参数 |
+| POST | `/api/start` | 启动音频流，可携带初始参数 |
+| POST | `/api/stop` | 停止音频流 |
+| POST | `/api/restart` | 重建并重启音频流 |
+| GET | `/api/vban` | VBAN 配置与链路快照 |
+| PUT | `/api/vban` | 归一化写入配置并重载 PipeWire |
+| POST | `/api/vban/diagnose` | 采集诊断信息 |
+| GET | `/api/vban/monitor` | 监控窗口数据，`window` 取 10–180 秒 |
+| POST | `/api/vban/monitor/reset` | 清空监控窗口 |
+| POST | `/api/profile` | 按 `samples` 采样分段耗时 |
+
+## 配置说明
+
+### 实时引擎参数
+
+`configs/config.json` 保存实时引擎的持久化参数。该文件属于本地运行态，不随仓库分发；缺失时使用内置默认值。
+
+| 键名 | 中文名 | 生效方式 | 范围 | 默认值 |
+| :--- | :--- | :--- | :--- | :--- |
+| `pth_path` | 音色权重 | 结构性 | — | `assets/weights/example.pth` |
+| `index_path` | 检索索引 | 结构性 | — | `assets/indices/example.index` |
+| `sg_hostapi` | 主机 API | 结构性 | — | `PulseAudio` |
+| `sg_wasapi_exclusive` | WASAPI 独占 | 结构性 | 布尔 | `false` |
+| `sg_input_device` | 输入设备 | 结构性 | — | `rvc_vban_in.monitor` |
+| `sg_output_device` | 输出设备 | 结构性 | — | `rvc_vban_out` |
+| `sr_type` | 采样率来源 | 结构性 | `sr_model` / `sr_device` | `sr_model` |
+| `block_time` | 块长 | 结构性 | 0.02–1.5 s | `0.28` |
+| `crossfade_length` | 交叉淡化 | 结构性 | 0.01–0.15 s | `0.08` |
+| `extra_time` | 上下文长度 | 结构性 | 0.05–5.0 s | `2.0` |
+| `function` | 输出模式 | 热 | `vc` / `im` | `vc` |
+| `pitch` | 变调 | 热 | -16–16 半音 | `0.0` |
+| `formant` | 共振峰 | 热 | -2–2 | `0.0` |
+| `index_rate` | 检索比率 | 热 | 0–1 | `0.0` |
+| `rms_mix_rate` | 混音比率 | 热 | 0–1 | `0.5` |
+| `f0method` | 音高提取 | 热 | `rmvpe` / `fcpe` / `pm` | `rmvpe` |
+| `threhold` | 噪声门阈值 | 热 | -60–0 dB | `-60.0` |
+| `I_noise_reduce` | 输入降噪 | 热 | 布尔 | `false` |
+| `O_noise_reduce` | 输出降噪 | 热 | 布尔 | `false` |
+
+`rmvpe` 精度最好，`fcpe` 更快，`pm` 最省算力。`threhold` 取 `-60` 表示关闭噪声门。
+
+### VBAN 网络配置
+
+`vban.env` 由 `apply_vban_config.sh` 读取并渲染为 `~/.config/pipewire/pipewire.conf.d/99-rvc-vban.conf`。
+
+| 键名 | 说明 | 示例 |
+| :--- | :--- | :--- |
+| `VOICEMEETER_IP` | 远端调音台地址 | `192.0.2.10` |
+| `VBAN_LOCAL_IP` | 本机绑定地址，`0.0.0.0` 监听全部接口 | `0.0.0.0` |
+| `VBAN_RECV_ALLOW_IP` | 限定来源地址，留空表示不限制 | 空 |
+| `VBAN_RECV_PORT` | 接收端口 | `6980` |
+| `VBAN_SEND_PORT` | 发送端口 | `6980` |
+| `VBAN_RECV_STREAM` | 接收流名 | `Stream1` |
+| `VBAN_SEND_STREAM` | 发送流名 | `Stream1` |
+| `VBAN_SAMPLE_RATE` | 采样率 | `48000` |
+| `VBAN_CHANNELS` | 通道数 | `2` |
+| `VBAN_FORMAT` | 采样格式 | `S16LE` |
+| `VBAN_RECV_LATENCY_MS` | 接收缓冲时长 | `20` |
+| `VBAN_SEND_MIN_PTIME` | 发送最小分包时长 | `2` |
+| `VBAN_SEND_MAX_PTIME` | 发送最大分包时长 | `10` |
+| `PIPEWIRE_USER` | 音频栈所属系统用户 | `<audio-user>` |
+| `RVC_WEB_HOST` | 控制台监听地址 | `0.0.0.0` |
+| `RVC_WEB_PORT` | 控制台端口 | `8765` |
+| `RVC_AUTOSTART_VC` | `1` 表示随服务开始变声 | `0` |
+
+修改后执行 `./apply_vban_config.sh`，或直接在控制台的 VBAN 配置页提交表单，两者等价。
+
+### 环境变量
+
+| 变量 | 默认值 | 作用 |
+| :--- | :--- | :--- |
+| `RVC_WEB_HOST` | `0.0.0.0` | 控制台监听地址 |
+| `RVC_WEB_PORT` | `8765` | 控制台端口 |
+| `RVC_AUTOSTART_VC` | `0` | 为 `1` 时随服务开始变声 |
+| `RVC_ACCESS_LOG` | `0` | 为 `1` 时输出 HTTP 访问日志 |
+| `RVC_CUDA_GRAPH` | 自动探测 | 为 `0` 时禁用 HIP / CUDA Graph |
+| `RVC_CUDA_GRAPH_MAX_CACHE` | `8` | Graph 缓存条目上限 |
+| `HSA_OVERRIDE_GFX_VERSION` | 未设置 | 非官方支持 GPU 的架构兼容声明 |
+| `PIPEWIRE_USER` | 脚本内定义 | 音频栈所属系统用户 |
+
+访问日志默认关闭：控制台每 1.5 s 轮询 `/api/status`，同步写日志会与音频回调争用解释器锁并快速填满日志文件。
+
+### 开机自启
+
+Linux 下可用仓库自带的脚本安装 systemd 用户级单元：
+
+```bash
+./enable_rvc_autostart.sh                 # 安装 PipeWire 路由与实时服务
+RVC_MODEL_PATH=assets/weights/example.pth \
+RVC_INDEX_PATH=assets/indices/example.index \
+  ./enable_rvc_autostart.sh               # 指定默认音色
+./disable_rvc_autostart.sh                # 停用并移除
+```
+
+单元以音频用户身份运行，携带 `HSA_OVERRIDE_GFX_VERSION` 与 `RVC_CUDA_GRAPH=0`，失败后按 `Restart=on-failure` 重试。
+
+### 前端二次开发
+
+`realtime_web/` 是独立的 Vite 工程，源码在 `src/`，构建产物在 `dist/`。`dist/` 随仓库跟踪，因为服务器侧不安装 Node 工具链。
+
+```text
+realtime_web/
+├── src/
+│   ├── App.tsx              # 分区路由、轮询与页脚
+│   ├── components/          # 侧栏、顶栏与六个面板
+│   ├── components/ui/       # shadcn/ui 原语
+│   ├── hooks/               # 参数、状态与主题
+│   └── lib/                 # API 客户端与类型
+├── index.html               # Vite 源码入口
+├── dist/                    # 构建产物，随仓库提交
+└── vite.config.ts           # base: "./"，/api 代理到 127.0.0.1:8765
+```
+
+```bash
+cd realtime_web
+pnpm install
+pnpm dev      # 开发服务器，/api 反向代理到 127.0.0.1:8765
+pnpm build    # tsc -b && vite build
+```
+
+若包管理器的构建脚本被环境拦截，可等价地直接调用 `./node_modules/.bin/tsc -b && node node_modules/vite/bin/vite.js build`。修改 `src/` 后必须重新构建并一并提交 `dist/`，否则服务端仍在托管旧产物。
 
 ## 参考项目
-+ [ContentVec](https://github.com/auspicious3000/contentvec/)
-+ [VITS](https://github.com/jaywalnut310/vits)
-+ [HIFIGAN](https://github.com/jik876/hifi-gan)
-+ [Gradio](https://github.com/gradio-app/gradio)
-+ [FFmpeg](https://github.com/FFmpeg/FFmpeg)
-+ [Ultimate Vocal Remover](https://github.com/Anjok07/ultimatevocalremovergui)
-+ [pymss-project/pymss](https://github.com/pymss-project/pymss)
-+ [audio-slicer](https://github.com/openvpi/audio-slicer)
-+ [Vocal pitch extraction:RMVPE](https://github.com/Dream-High/RMVPE)
-  + The pretrained model is trained and tested by [yxlllc](https://github.com/yxlllc/RMVPE) and [RVC-Boss](https://github.com/RVC-Boss).
 
-## 感谢所有贡献者作出的努力
+- [ContentVec](https://github.com/auspicious3000/contentvec/)
+- [VITS](https://github.com/jaywalnut310/vits)
+- [HIFIGAN](https://github.com/jik876/hifi-gan)
+- [Gradio](https://github.com/gradio-app/gradio)
+- [FFmpeg](https://github.com/FFmpeg/FFmpeg)
+- [Ultimate Vocal Remover](https://github.com/Anjok07/ultimatevocalremovergui)
+- [pymss-project/pymss](https://github.com/pymss-project/pymss)
+- [audio-slicer](https://github.com/openvpi/audio-slicer)
+- [Vocal pitch extraction: RMVPE](https://github.com/Dream-High/RMVPE)，预训练模型由 [yxlllc](https://github.com/yxlllc/RMVPE) 与 [RVC-Boss](https://github.com/RVC-Boss) 训练与验证
+
+## 许可
+
+本项目以 MIT 协议发布，详见 [LICENSE](./LICENSE) 与 [MIT协议暨相关引用库协议](./MIT协议暨相关引用库协议)。
+
+## 贡献者
+
 <a href="https://github.com/RVC-Project/Retrieval-based-Voice-Conversion-WebUI/graphs/contributors" target="_blank">
   <img src="https://contrib.rocks/image?repo=RVC-Project/Retrieval-based-Voice-Conversion-WebUI" />
 </a>

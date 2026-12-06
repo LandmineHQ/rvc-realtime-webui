@@ -1,0 +1,105 @@
+[build-system]
+requires = ["setuptools>=75.0,<81", "wheel>=0.45,<1"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "rvc-realtime-webui"
+version = "2.0.0"
+description = "Retrieval-based Voice Conversion with a headless realtime WebUI and VBAN networking"
+readme = "README.md"
+requires-python = ">=3.12,<3.13"
+license = { text = "MIT" }
+
+# Framework-agnostic runtime requirements. Torch and the inference backends are
+# kept in the optional dependency groups below so that a plain install can never
+# pull a PyPI wheel over a hardware-specific one.
+dependencies = [
+  "setuptools>=75.0,<81",
+  "wheel>=0.45,<1",
+  "packaging>=24.0",
+  "av>=15.1.0,<16",
+  "einops>=0.8.0,<1",
+  "faiss-cpu>=1.13.0,<2",
+  "ffmpeg-python>=0.2.0,<1",
+  "FreeSimpleGUI>=5.1.0,<5.2",
+  "librosa>=0.10.2,<0.11",
+  "local-attention>=1.11.0,<2",
+  "matplotlib>=3.8.2,<4",
+  "networkx>=3.2.0,<4",
+  "numpy>=1.26.4,<2",
+  "coloredlogs>=15.0,<16",
+  "opencv-python-headless>=4.10.0,<5",
+  "praat-parselmouth>=0.4.5,<1",
+  "PyYAML>=6.0",
+  "scikit-learn>=1.6.0,<2",
+  "scipy>=1.13.1,<2",
+  "sounddevice>=0.5.0,<1",
+  "soundfile>=0.13.0,<1",
+  "tensorboard>=2.19.0",
+  "torchfcpe>=0.0.4,<0.1",
+  "tqdm>=4.67.0,<5",
+  "transformers>=4.49.0,<4.50",
+  "huggingface-hub>=0.27.0",
+  "gradio>=3.14.0,<3.15",
+  "altair>=4.2.0,<5",
+  "anyio>=3.6.2,<4",
+  "fastapi>=0.88.0,<0.100",
+  "httpx>=0.23.0,<0.24",
+  "markdown-it-py>=2.2.0,<3",
+  "mdit-py-plugins>=0.3.3,<0.4",
+  "pydantic>=1.10.13,<2",
+  "pyparsing>=3.0.9,<3.1",
+  "starlette>=0.22.0,<0.28",
+  "uvicorn>=0.20.0,<0.23",
+  "websockets>=10.4,<11",
+]
+
+[project.optional-dependencies]
+# CPU-only inference, including DirectML acceleration on Windows.
+cpu = [
+  "torch==2.4.1",
+  "torchaudio==2.4.1",
+  "torchvision==0.19.1",
+  "torch-directml==0.2.5.dev240914; sys_platform == 'win32'",
+  "hyper-connections>=0.1.8,<0.4.3",
+  "onnxruntime-directml>=1.24.4,<2; sys_platform == 'win32'",
+  "onnxruntime>=1.24.4,<2; sys_platform != 'win32'",
+]
+cu118 = [
+  "torch==2.7.1",
+  "torchaudio==2.7.1",
+  "onnxruntime-gpu>=1.19.2,<1.20",
+  "pymss==2.0.14",
+  "pymss-core==0.1.4",
+]
+cu128 = [
+  "torch==2.7.1",
+  "torchaudio==2.7.1",
+  "onnxruntime-gpu>=1.19.2,<1.20",
+  "pymss==2.0.14",
+  "pymss-core==0.1.4",
+]
+rocm = [
+  "torch==2.7.1",
+  "torchaudio==2.7.1",
+  "onnxruntime>=1.20.0,<2",
+]
+
+[project.scripts]
+start = "realtime_server:main"
+rvc-cli = "infer.cli:main"
+
+[tool.uv]
+# PyTorch wheels are hardware-specific (CUDA / ROCm / CPU / DirectML), so uv
+# must not auto-sync and replace the wheels already installed in the active
+# .venv.  `uv run` still discovers ./.venv and executes console scripts from it.
+managed = false
+
+[tool.setuptools]
+py-modules = ["realtime_server", "telemetry", "vban_manager"]
+
+[tool.setuptools.packages.find]
+# Every top-level module directory is a PEP 420 namespace package (no
+# __init__.py), so namespace discovery is required for an editable install.
+namespaces = true
+include = ["configs*", "i18n*", "infer*", "tools*", "train*"]

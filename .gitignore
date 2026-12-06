@@ -1,0 +1,36 @@
+# Python runtime artefacts
+__pycache__/
+*.py[cod]
+*.pyo
+
+# Virtual environment (installed by bootstrap, not tracked)
+.venv/
+
+# Local VBAN configuration and generator temporaries
+vban.env
+*.env.tmp
+*.conf.tmp
+
+# Backup directory created by disable_rvc_autostart.sh
+.rvc-vban-autostart-backup/
+
+# Frontend dependencies and TypeScript incremental state.
+# dist/ stays tracked: the panel is a deployment artefact and the server has no
+# Node toolchain, so the built bundle must travel with the repository.
+realtime_web/node_modules/
+realtime_web/tsconfig.tsbuildinfo
+
+# Model assets and voice weights (hundreds of MB, downloaded separately)
+assets/weights/
+assets/indices/
+assets/hubert_base/
+assets/rmvpe/
+assets/pretrained/
+assets/pretrained_v2/
+assets/uvr5/
+assets/uvr5_weights/
+
+# Training and inference scratch output
+logs/
+opt/
+output/

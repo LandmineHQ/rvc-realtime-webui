@@ -1,1 +1,21 @@
-{"pth_path": "assets/weights/kikiV1.pth", "index_path": "logs/kikiV1.index", "sg_hostapi": "MME", "sg_wasapi_exclusive": false, "sg_input_device": "VoiceMeeter Output (VB-Audio Vo", "sg_output_device": "VoiceMeeter Aux Input (VB-Audio", "sr_type": "sr_device", "threhold": -60.0, "pitch": 12.0, "rms_mix_rate": 0.5, "index_rate": 0.0, "block_time": 0.13, "crossfade_length": 0.08, "extra_time": 2.0, "f0method": "rmvpe"}
+{
+  "pth_path": "assets/weights/kikiV1.pth",
+  "index_path": "assets/indices/kikiV1.index",
+  "sg_hostapi": "PulseAudio",
+  "sg_wasapi_exclusive": false,
+  "sg_input_device": "rvc_vban_in.monitor",
+  "sg_output_device": "rvc_vban_out",
+  "sr_type": "sr_device",
+  "threhold": -60.0,
+  "pitch": 6.0,
+  "formant": 0.0,
+  "index_rate": 0.0,
+  "rms_mix_rate": 0.5,
+  "f0method": "rmvpe",
+  "block_time": 0.38,
+  "crossfade_length": 0.08,
+  "extra_time": 2.0,
+  "I_noise_reduce": false,
+  "O_noise_reduce": false,
+  "function": "vc"
+}

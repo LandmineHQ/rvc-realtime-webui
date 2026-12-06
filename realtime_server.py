@@ -1,0 +1,1117 @@
+#!/usr/bin/env python3
+"""Headless realtime RVC service with a FastAPI control interface.
+
+The audio path mirrors realtime_gui.py: sounddevice stream -> optional gate ->
+RVC inference -> optional loudness mixing -> SOLA crossfade -> output device.
+Configuration is persisted to configs/config.json in the same schema the
+desktop GUI uses, so both front ends share one state.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import signal
+import sys
+import threading
+import time
+import traceback
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+# The audio callback is multithreaded through PortAudio; keep BLAS single
+# threaded exactly as the desktop GUI does, and cap OpenMP for the same reason.
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
+os.environ.setdefault("OMP_NUM_THREADS", "4")
+
+NOW_DIR = Path(__file__).resolve().parent
+os.chdir(NOW_DIR)
+if str(NOW_DIR) not in sys.path:
+    sys.path.insert(0, str(NOW_DIR))
+
+import librosa  # noqa: E402
+import numpy as np  # noqa: E402
+import sounddevice as sd  # noqa: E402
+import torch  # noqa: E402
+import torch.nn.functional as F  # noqa: E402
+import torchaudio.transforms as tat  # noqa: E402
+from fastapi import FastAPI, HTTPException, Query  # noqa: E402
+from fastapi.middleware.cors import CORSMiddleware  # noqa: E402
+from fastapi.responses import FileResponse, JSONResponse  # noqa: E402
+from fastapi.staticfiles import StaticFiles  # noqa: E402
+from pydantic import BaseModel  # noqa: E402
+
+# configs/config.py is a singleton that calls argparse.parse_args() both at
+# import time and in __init__, and rejects any flag it does not know.  Parse our
+# own CLI first, then blank argv so the library always sees a bare command.
+def _parse_cli() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="Headless RVC realtime service")
+    parser.add_argument("--host", default=os.environ.get("RVC_WEB_HOST", "0.0.0.0"))
+    parser.add_argument("--port", type=int, default=int(os.environ.get("RVC_WEB_PORT", "8765")))
+    parser.add_argument(
+        "--autostart-vc",
+        action="store_true",
+        default=os.environ.get("RVC_AUTOSTART_VC", "0") == "1",
+        help="start audio conversion immediately on service start",
+    )
+    return parser.parse_args()
+
+
+CLI = _parse_cli()
+sys.argv = [sys.argv[0]]
+
+from configs.config import Config  # noqa: E402
+
+from infer import rtrvc as rvc_for_realtime  # noqa: E402
+from tools.cuda_graph import run_cuda_graph  # noqa: E402
+from tools.torchgate import TorchGate  # noqa: E402
+import vban_manager  # noqa: E402
+
+CONFIG_PATH = NOW_DIR / "configs" / "config.json"
+WEIGHTS_DIR = NOW_DIR / "assets" / "weights"
+INDICES_DIR = NOW_DIR / "assets" / "indices"
+VBAN_ENV_PATH = NOW_DIR / "vban.env"
+WEB_DIST = NOW_DIR / "realtime_web" / "dist"
+# The control panel runs as the PipeWire user, so the drop-in lives in the home
+# directory and can be rewritten plus reloaded without sudo.
+VBAN_DROPIN_PATH = Path.home() / ".config" / "pipewire" / "pipewire.conf.d" / "99-rvc-vban.conf"
+ROUTE_LOG_PATH = Path("/var/log/rvc-vban/route.log")
+
+F0_METHODS = ("pm", "rmvpe", "fcpe")
+FUNCTIONS = ("vc", "im")
+SR_TYPES = ("sr_model", "sr_device")
+
+DEFAULT_CONFIG: Dict[str, Any] = {
+    "pth_path": "assets/weights/kikiV1.pth",
+    "index_path": "assets/indices/kikiV1.index",
+    "sg_hostapi": "PulseAudio",
+    "sg_wasapi_exclusive": False,
+    "sg_input_device": "rvc_vban_in.monitor",
+    "sg_output_device": "rvc_vban_out",
+    "sr_type": "sr_model",
+    "threhold": -60.0,
+    "pitch": 0.0,
+    "formant": 0.0,
+    "index_rate": 0.0,
+    "rms_mix_rate": 0.5,
+    "f0method": "rmvpe",
+    "block_time": 0.28,
+    "crossfade_length": 0.08,
+    "extra_time": 2.0,
+    "I_noise_reduce": False,
+    "O_noise_reduce": False,
+    "function": "vc",
+}
+
+# Parameters that feed the buffers allocated in _rebuild_buffers/start_stream.
+STRUCTURAL_KEYS = {
+    "pth_path",
+    "index_path",
+    "sg_hostapi",
+    "sg_wasapi_exclusive",
+    "sg_input_device",
+    "sg_output_device",
+    "sr_type",
+    "block_time",
+    "crossfade_length",
+    "extra_time",
+}
+
+# Parameters the audio callback reads every block; they need no restart.
+HOT_KEYS = {
+    "threhold",
+    "pitch",
+    "formant",
+    "index_rate",
+    "rms_mix_rate",
+    "f0method",
+    "I_noise_reduce",
+    "O_noise_reduce",
+    "function",
+}
+
+RANGES = {
+    "threhold": (-60.0, 0.0),
+    "pitch": (-16.0, 16.0),
+    "formant": (-2.0, 2.0),
+    "index_rate": (0.0, 1.0),
+    "rms_mix_rate": (0.0, 1.0),
+    "block_time": (0.02, 1.5),
+    "crossfade_length": (0.01, 0.15),
+    "extra_time": (0.05, 5.0),
+}
+
+
+def log(message: str, *args: Any) -> None:
+    text = message % args if args else message
+    print(f"[realtime] {text}", flush=True)
+
+
+def read_vban_env() -> Dict[str, str]:
+    values: Dict[str, str] = {}
+    try:
+        for raw in VBAN_ENV_PATH.read_text(encoding="utf-8").splitlines():
+            line = raw.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            key, _, value = line.partition("=")
+            key = key.strip()
+            if key.startswith("export "):
+                key = key[len("export ") :].strip()
+            values[key] = value.strip().strip('"').strip("'")
+    except OSError:
+        pass
+    return values
+
+
+def load_config() -> Dict[str, Any]:
+    data = dict(DEFAULT_CONFIG)
+    if CONFIG_PATH.is_file():
+        try:
+            stored = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
+            if isinstance(stored, dict):
+                data.update({k: v for k, v in stored.items() if k in DEFAULT_CONFIG})
+        except (OSError, json.JSONDecodeError) as exc:
+            log("config.json is unreadable (%s); using defaults", exc)
+    data.setdefault("function", "vc")
+    if data.get("f0method") not in F0_METHODS:
+        data["f0method"] = "rmvpe"
+    if data.get("function") not in FUNCTIONS:
+        data["function"] = "vc"
+    if data.get("sr_type") not in SR_TYPES:
+        data["sr_type"] = "sr_model"
+    return data
+
+
+def save_config(data: Dict[str, Any]) -> None:
+    CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
+    temporary = CONFIG_PATH.with_suffix(".json.tmp")
+    temporary.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    os.replace(temporary, CONFIG_PATH)
+
+
+def resolve_project_path(value: Optional[str]) -> Optional[Path]:
+    if not value:
+        return None
+    candidate = Path(value)
+    if not candidate.is_absolute():
+        candidate = NOW_DIR / candidate
+    return candidate.resolve()
+
+
+def relative_to_project(path: Path) -> str:
+    try:
+        return str(path.resolve().relative_to(NOW_DIR))
+    except ValueError:
+        return str(path)
+
+
+class EngineState:
+    """Everything that belongs to one running audio stream."""
+
+    def __init__(self) -> None:
+        self.rvc: Optional[rvc_for_realtime.RVC] = None
+        self.stream: Optional[sd.Stream] = None
+        self.samplerate = 0
+        self.channels = 0
+        self.zc = 0
+        self.block_frame = 0
+        self.block_frame_16k = 0
+        self.crossfade_frame = 0
+        self.sola_buffer_frame = 0
+        self.sola_search_frame = 0
+        self.extra_frame = 0
+        self.skip_head = 0
+        self.return_length = 0
+        self.delay_time = 0.0
+
+
+class RealtimeEngine:
+    def __init__(self) -> None:
+        self.config = Config()
+        self.lock = threading.RLock()
+        self.config_path_lock = threading.Lock()
+        self.params: Dict[str, Any] = load_config()
+        self.state = EngineState()
+        self.running = False
+        self.loading = False
+        self.restart_required = False
+        self.last_error: Optional[str] = None
+        self.metrics: Dict[str, Any] = {
+            "infer_time_ms": 0,
+            "sola_offset": 0,
+            "callback_count": 0,
+            "last_callback_ts": 0.0,
+            "samplerate": 0,
+            "channels": 0,
+            "delay_time_ms": 0,
+            "device": str(self.config.device),
+            "is_half": bool(self.config.is_half),
+            "gpu_name": self._gpu_name(),
+        }
+
+        # Buffers reused by the callback; reallocated when the stream restarts.
+        self.input_wav: Optional[torch.Tensor] = None
+        self.input_wav_denoise: Optional[torch.Tensor] = None
+        self.input_wav_res: Optional[torch.Tensor] = None
+        self.rms_buffer = np.zeros(4, dtype="float32")
+        self.sola_buffer: Optional[torch.Tensor] = None
+        self.sola_den_kernel: Optional[torch.Tensor] = None
+        self.nr_buffer: Optional[torch.Tensor] = None
+        self.output_buffer: Optional[torch.Tensor] = None
+        self.fade_in_window: Optional[torch.Tensor] = None
+        self.fade_out_window: Optional[torch.Tensor] = None
+        self.resampler = None
+        self.resampler2 = None
+        self.tg: Optional[TorchGate] = None
+
+        self._hostapis: List[str] = []
+        self._devices: List[Dict[str, Any]] = []
+        self.refresh_devices(reload=True)
+        self.normalize_device_selection()
+
+    # ------------------------------------------------------------------ device helpers
+    def _gpu_name(self) -> str:
+        try:
+            if torch.cuda.is_available():
+                return torch.cuda.get_device_name(0)
+        except Exception:
+            pass
+        return "CPU"
+
+    def refresh_devices(self, reload: bool = False) -> None:
+        if reload:
+            try:
+                sd._terminate()
+                sd._initialize()
+            except Exception as exc:  # PortAudio can be strict after hot-plugging
+                log("PortAudio re-initialise failed: %s", exc)
+        devices = sd.query_devices()
+        hostapis = sd.query_hostapis()
+        for hostapi in hostapis:
+            for index in hostapi["devices"]:
+                devices[index]["hostapi_name"] = hostapi["name"]
+        self._devices = [dict(device) for device in devices]
+        self._hostapis = [hostapi["name"] for hostapi in hostapis]
+
+    @property
+    def hostapis(self) -> List[str]:
+        return list(self._hostapis)
+
+    def _devices_for(self, hostapi: str, direction: str) -> List[Dict[str, Any]]:
+        key = "max_input_channels" if direction == "input" else "max_output_channels"
+        return [
+            {
+                "name": device["name"],
+                "index": device["index"],
+                "hostapi": device.get("hostapi_name", ""),
+                "default_samplerate": float(device.get("default_samplerate", 0.0)),
+                "max_input_channels": int(device.get("max_input_channels", 0)),
+                "max_output_channels": int(device.get("max_output_channels", 0)),
+            }
+            for device in self._devices
+            if device.get(key, 0) > 0 and device.get("hostapi_name") == hostapi
+        ]
+
+    def list_devices(self, hostapi: Optional[str] = None) -> Dict[str, Any]:
+        selected = hostapi if hostapi in self._hostapis else None
+        if selected is None:
+            selected = self.params.get("sg_hostapi")
+        if selected not in self._hostapis:
+            selected = "PulseAudio" if "PulseAudio" in self._hostapis else (self._hostapis[0] if self._hostapis else "")
+        return {
+            "hostapis": self.hostapis,
+            "selected_hostapi": selected,
+            "input_devices": self._devices_for(selected, "input") if selected else [],
+            "output_devices": self._devices_for(selected, "output") if selected else [],
+        }
+
+    def _pick_device(self, hostapi: str, direction: str, preferred: str) -> str:
+        devices = self._devices_for(hostapi, direction)
+        names = [device["name"] for device in devices]
+        if preferred in names:
+            return preferred
+        for favourite in ("rvc_vban_in.monitor", "rvc_vban_out"):
+            if favourite in names:
+                return favourite
+        if direction == "input":
+            default_index = sd.default.device[0]
+        else:
+            default_index = sd.default.device[1]
+        for device in devices:
+            if device["index"] == default_index:
+                return device["name"]
+        return names[0] if names else ""
+
+    def normalize_device_selection(self) -> bool:
+        """Make sure the stored host API and devices exist on this machine."""
+        changed = False
+        hostapi = self.params.get("sg_hostapi")
+        if hostapi not in self._hostapis:
+            for candidate in ("PulseAudio", "ALSA"):
+                if candidate in self._hostapis:
+                    hostapi = candidate
+                    break
+            else:
+                hostapi = self._hostapis[0] if self._hostapis else ""
+            self.params["sg_hostapi"] = hostapi
+            changed = True
+        if hostapi:
+            for direction, key, preferred in (
+                ("input", "sg_input_device", self.params.get("sg_input_device", "")),
+                ("output", "sg_output_device", self.params.get("sg_output_device", "")),
+            ):
+                chosen = self._pick_device(hostapi, direction, preferred or "")
+                if chosen != self.params.get(key):
+                    self.params[key] = chosen
+                    changed = True
+        if changed:
+            self._persist()
+        return changed
+
+    # ------------------------------------------------------------------ persistence
+    def _persist(self) -> None:
+        with self.config_path_lock:
+            save_config(self.params)
+
+    # ------------------------------------------------------------------ model helpers
+    def list_models(self) -> Dict[str, List[str]]:
+        weights = sorted(relative_to_project(path) for path in WEIGHTS_DIR.glob("*.pth"))
+        indices = sorted(relative_to_project(path) for path in INDICES_DIR.glob("*.index"))
+        return {"weights": weights, "indices": indices}
+
+    def _validate_model_paths(self, params: Dict[str, Any]) -> None:
+        model_path = resolve_project_path(params.get("pth_path"))
+        if model_path is None or not model_path.is_file():
+            raise ValueError(f"pth file not found: {params.get('pth_path')}")
+        index_rate = float(params.get("index_rate", 0.0))
+        index_path = resolve_project_path(params.get("index_path"))
+        if index_path is not None and not index_path.is_file() and index_rate > 0:
+            raise ValueError(f"index file not found: {params.get('index_path')}")
+        if index_rate > 0 and index_path is None:
+            raise ValueError("index_rate > 0 requires an index file")
+
+    def _device_indices(self) -> tuple[int, int]:
+        hostapi = self.params["sg_hostapi"]
+        inputs = self._devices_for(hostapi, "input")
+        outputs = self._devices_for(hostapi, "output")
+        input_index = next(
+            (device["index"] for device in inputs if device["name"] == self.params["sg_input_device"]),
+            None,
+        )
+        output_index = next(
+            (device["index"] for device in outputs if device["name"] == self.params["sg_output_device"]),
+            None,
+        )
+        if input_index is None:
+            raise ValueError(f"input device not found in {hostapi}: {self.params['sg_input_device']}")
+        if output_index is None:
+            raise ValueError(f"output device not found in {hostapi}: {self.params['sg_output_device']}")
+        return int(input_index), int(output_index)
+
+    def _device_samplerate(self, device_index: int) -> int:
+        return int(round(float(sd.query_devices(device_index)["default_samplerate"])))
+
+    def _device_channels(self, input_index: int, output_index: int) -> int:
+        max_in = int(sd.query_devices(input_index)["max_input_channels"])
+        max_out = int(sd.query_devices(output_index)["max_output_channels"])
+        return max(1, min(max_in, max_out, 2))
+
+    # ------------------------------------------------------------------ audio setup
+    def _rebuild_buffers(self) -> None:
+        state = self.state
+        device = self.config.device
+        state.zc = state.samplerate // 100
+        state.block_frame = int(round(self.params["block_time"] * state.samplerate / state.zc)) * state.zc
+        state.block_frame_16k = 160 * state.block_frame // state.zc
+        state.crossfade_frame = int(round(self.params["crossfade_length"] * state.samplerate / state.zc)) * state.zc
+        state.sola_buffer_frame = min(state.crossfade_frame, 4 * state.zc)
+        state.sola_search_frame = state.zc
+        state.extra_frame = int(round(self.params["extra_time"] * state.samplerate / state.zc)) * state.zc
+
+        total = state.extra_frame + state.crossfade_frame + state.sola_search_frame + state.block_frame
+        self.input_wav = torch.zeros(total, device=device, dtype=torch.float32)
+        self.input_wav_denoise = self.input_wav.clone()
+        self.input_wav_res = torch.zeros(160 * total // state.zc, device=device, dtype=torch.float32)
+        self.rms_buffer = np.zeros(4 * state.zc, dtype="float32")
+        self.sola_buffer = torch.zeros(state.sola_buffer_frame, device=device, dtype=torch.float32)
+        self.sola_den_kernel = torch.ones(
+            1, 1, state.sola_buffer_frame, device=device, dtype=torch.float32
+        )
+        self.nr_buffer = self.sola_buffer.clone()
+        self.output_buffer = self.input_wav.clone()
+        state.skip_head = state.extra_frame // state.zc
+        state.return_length = (state.block_frame + state.sola_buffer_frame + state.sola_search_frame) // state.zc
+        self.fade_in_window = (
+            torch.sin(
+                0.5
+                * np.pi
+                * torch.linspace(
+                    0.0,
+                    1.0,
+                    steps=state.sola_buffer_frame,
+                    device=device,
+                    dtype=torch.float32,
+                )
+            )
+            ** 2
+        )
+        self.fade_out_window = 1 - self.fade_in_window
+        self.resampler = tat.Resample(
+            orig_freq=state.samplerate, new_freq=16000, dtype=torch.float32
+        ).to(device)
+        if self.state.rvc.tgt_sr != state.samplerate:
+            self.resampler2 = tat.Resample(
+                orig_freq=self.state.rvc.tgt_sr, new_freq=state.samplerate, dtype=torch.float32
+            ).to(device)
+        else:
+            self.resampler2 = None
+        self.tg = TorchGate(sr=state.samplerate, n_fft=4 * state.zc, prop_decrease=0.9).to(device)
+
+    # ------------------------------------------------------------------ start / stop
+    def start(self, overrides: Optional[Dict[str, Any]] = None) -> None:
+        with self.lock:
+            if self.running:
+                raise RuntimeError("already running")
+            if overrides:
+                self._apply_params_locked(overrides, persist=True)
+            self._validate_model_paths(self.params)
+            self.loading = True
+            self.last_error = None
+        try:
+            self._start_locked()
+        except Exception as exc:
+            with self.lock:
+                self.loading = False
+                self.last_error = f"{type(exc).__name__}: {exc}"
+                self._teardown_locked()
+            log("start failed: %s", traceback.format_exc())
+            raise
+        with self.lock:
+            self.loading = False
+            self.running = True
+            self.restart_required = False
+        log("stream started: %d Hz, %d ch, delay %.0f ms", self.state.samplerate,
+            self.state.channels, self.state.delay_time * 1000)
+
+    def _start_locked(self) -> None:
+        torch.cuda.empty_cache()
+        previous = self.state.rvc if self.state.rvc is not None else None
+        rvc = rvc_for_realtime.RVC(
+            self.params["pitch"],
+            self.params["formant"],
+            self.params["pth_path"],
+            self.params["index_path"],
+            self.params["index_rate"],
+            self.config,
+            previous,
+        )
+        # RVC swallows exceptions internally; without net_g the load failed.
+        if getattr(rvc, "net_g", None) is None:
+            raise RuntimeError("failed to load the RVC voice model; see service log")
+        self.state.rvc = rvc
+
+        input_index, output_index = self._device_indices()
+        if self.params["sr_type"] == "sr_model":
+            self.state.samplerate = int(rvc.tgt_sr)
+        else:
+            self.state.samplerate = self._device_samplerate(input_index)
+        self.state.channels = self._device_channels(input_index, output_index)
+        self._rebuild_buffers()
+
+        extra_settings = None
+        if "WASAPI" in self.params["sg_hostapi"] and self.params.get("sg_wasapi_exclusive"):
+            extra_settings = sd.WasapiSettings(exclusive=True)
+
+        # Compile the ROCm/MIOpen kernels before the stream is opened; the first
+        # inference costs about 11 s on gfx1103 and would otherwise starve the
+        # PortAudio callback thread.
+        self._prewarm()
+
+        stream = sd.Stream(
+            callback=self.audio_callback,
+            blocksize=self.state.block_frame,
+            samplerate=self.state.samplerate,
+            channels=self.state.channels,
+            dtype="float32",
+            device=(input_index, output_index),
+            extra_settings=extra_settings,
+        )
+        stream.start()
+        self.state.stream = stream
+        latency = stream.latency[-1] if stream.latency else 0.0
+        delay = latency + self.params["block_time"] + self.params["crossfade_length"] + 0.01
+        if self.params["I_noise_reduce"]:
+            delay += min(self.params["crossfade_length"], 0.04)
+        self.state.delay_time = delay
+        self.metrics.update(
+            samplerate=self.state.samplerate,
+            channels=self.state.channels,
+            delay_time_ms=round(delay * 1000),
+            infer_time_ms=0,
+            sola_offset=0,
+            callback_count=0,
+            last_callback_ts=0.0,
+        )
+
+    def _prewarm(self) -> None:
+        """Run one full inference so kernel autotuning happens outside the callback."""
+        if self.state.rvc is None or self.input_wav_res is None:
+            return
+        started = time.perf_counter()
+        try:
+            samples = self.input_wav_res.shape[0]
+            phase = torch.arange(samples, device=self.config.device, dtype=torch.float32)
+            probe = 0.05 * torch.sin(2 * np.pi * 220.0 * phase / 16000.0)
+            self.input_wav_res.copy_(probe)
+            self.state.rvc.infer(
+                self.input_wav_res,
+                self.state.block_frame_16k,
+                self.state.skip_head,
+                self.state.return_length,
+                self.params["f0method"],
+            )
+            torch.cuda.synchronize(self.config.device)
+            log("prewarm finished in %.0f ms", (time.perf_counter() - started) * 1000)
+        except Exception:
+            log("prewarm failed: %s", traceback.format_exc())
+        finally:
+            for tensor in (self.input_wav, self.input_wav_denoise, self.input_wav_res,
+                           self.output_buffer, self.sola_buffer, self.nr_buffer):
+                if tensor is not None:
+                    tensor.zero_()
+            if self.state.rvc is not None:
+                self.state.rvc.cache_pitch.zero_()
+                self.state.rvc.cache_pitchf.zero_()
+
+    def _teardown_locked(self) -> None:
+        stream = self.state.stream
+        self.state.stream = None
+        if stream is not None:
+            try:
+                stream.abort()
+            except Exception:
+                pass
+            try:
+                stream.close()
+            except Exception:
+                pass
+        self.running = False
+
+    def stop(self) -> None:
+        with self.lock:
+            self._teardown_locked()
+        log("stream stopped")
+
+    def restart(self) -> None:
+        with self.lock:
+            was_running = self.running
+        self.stop()
+        if was_running:
+            self.start()
+
+    # ------------------------------------------------------------------ parameters
+    def _coerce(self, key: str, value: Any) -> Any:
+        if key in RANGES:
+            number = float(value)
+            low, high = RANGES[key]
+            return max(low, min(high, number))
+        if key in ("sg_wasapi_exclusive", "I_noise_reduce", "O_noise_reduce"):
+            return bool(value)
+        if key == "f0method":
+            if value not in F0_METHODS:
+                raise ValueError(f"unsupported f0method: {value}")
+            return value
+        if key == "function":
+            if value not in FUNCTIONS:
+                raise ValueError(f"unsupported function: {value}")
+            return value
+        if key == "sr_type":
+            if value not in SR_TYPES:
+                raise ValueError(f"unsupported sr_type: {value}")
+            return value
+        return value
+
+    def _apply_params_locked(self, updates: Dict[str, Any], persist: bool) -> Dict[str, Any]:
+        applied_hot: List[str] = []
+        applied_cold: List[str] = []
+        for key, raw in updates.items():
+            if key not in DEFAULT_CONFIG:
+                continue
+            value = self._coerce(key, raw)
+            if self.params.get(key) == value:
+                continue
+            self.params[key] = value
+            if key in STRUCTURAL_KEYS:
+                applied_cold.append(key)
+            else:
+                applied_hot.append(key)
+        if applied_hot:
+            self._apply_hot_locked(applied_hot)
+        if applied_cold and self.running:
+            self.restart_required = True
+        if persist:
+            self._persist()
+        return {"hot": applied_hot, "cold": applied_cold}
+
+    def _apply_hot_locked(self, keys: List[str]) -> None:
+        rvc = self.state.rvc
+        if rvc is not None:
+            if "pitch" in keys:
+                rvc.change_key(self.params["pitch"])
+            if "formant" in keys:
+                rvc.change_formant(self.params["formant"])
+            if "index_rate" in keys:
+                try:
+                    rvc.change_index_rate(self.params["index_rate"])
+                except Exception as exc:
+                    self.last_error = f"index switch failed: {exc}"
+        if "I_noise_reduce" in keys and self.state.stream is not None:
+            delta = min(self.params["crossfade_length"], 0.04)
+            self.state.delay_time += delta if self.params["I_noise_reduce"] else -delta
+            self.metrics["delay_time_ms"] = round(self.state.delay_time * 1000)
+
+    def update_params(self, updates: Dict[str, Any]) -> Dict[str, Any]:
+        with self.lock:
+            result = self._apply_params_locked(updates, persist=True)
+        return result
+
+    # ------------------------------------------------------------------ callback
+    def audio_callback(self, indata, outdata, frames, times, status) -> None:
+        start_time = time.perf_counter()
+        state = self.state
+        try:
+            rvc = state.rvc
+            if rvc is None or self.input_wav is None:
+                outdata.fill(0)
+                return
+            zc = state.zc
+            params = self.params
+            indata = librosa.to_mono(indata.T)
+            if float(params["threhold"]) > -60:
+                indata = np.append(self.rms_buffer, indata)
+                rms = librosa.feature.rms(y=indata, frame_length=4 * zc, hop_length=zc)[:, 2:]
+                self.rms_buffer[:] = indata[-4 * zc :]
+                indata = indata[2 * zc - zc // 2 :]
+                db_threhold = librosa.amplitude_to_db(rms, ref=1.0)[0] < float(params["threhold"])
+                for i in range(db_threhold.shape[0]):
+                    if db_threhold[i]:
+                        indata[i * zc : (i + 1) * zc] = 0
+                indata = indata[zc // 2 :]
+
+            self.input_wav[: -state.block_frame] = self.input_wav[state.block_frame :].clone()
+            self.input_wav[-indata.shape[0] :] = torch.from_numpy(indata).to(self.config.device)
+            self.input_wav_res[: -state.block_frame_16k] = self.input_wav_res[
+                state.block_frame_16k :
+            ].clone()
+
+            if params["I_noise_reduce"]:
+                self.input_wav_denoise[: -state.block_frame] = self.input_wav_denoise[
+                    state.block_frame :
+                ].clone()
+                input_wav = self.input_wav[-state.sola_buffer_frame - state.block_frame :]
+                input_wav = self.tg(input_wav.unsqueeze(0), self.input_wav.unsqueeze(0)).squeeze(0)
+                input_wav[: state.sola_buffer_frame] *= self.fade_in_window
+                input_wav[: state.sola_buffer_frame] += self.nr_buffer * self.fade_out_window
+                self.input_wav_denoise[-state.block_frame :] = input_wav[: state.block_frame]
+                self.nr_buffer[:] = input_wav[state.block_frame :]
+                resample_input = self.input_wav_denoise[-state.block_frame - 2 * zc :]
+                self.input_wav_res[-state.block_frame_16k - 160 :] = run_cuda_graph(
+                    self.resampler,
+                    "realtime-input-resample",
+                    lambda audio: self.resampler(audio),
+                    resample_input,
+                )[160:]
+            else:
+                resample_input = self.input_wav[-indata.shape[0] - 2 * zc :]
+                self.input_wav_res[-160 * (indata.shape[0] // zc + 1) :] = run_cuda_graph(
+                    self.resampler,
+                    "realtime-input-resample",
+                    lambda audio: self.resampler(audio),
+                    resample_input,
+                )[160:]
+
+            if params["function"] == "vc":
+                infer_wav = rvc.infer(
+                    self.input_wav_res,
+                    state.block_frame_16k,
+                    state.skip_head,
+                    state.return_length,
+                    params["f0method"],
+                )
+                if self.resampler2 is not None:
+                    infer_wav = run_cuda_graph(
+                        self.resampler2,
+                        "realtime-output-resample",
+                        lambda audio: self.resampler2(audio),
+                        infer_wav,
+                    )
+            elif params["I_noise_reduce"]:
+                infer_wav = self.input_wav_denoise[state.extra_frame :].clone()
+            else:
+                infer_wav = self.input_wav[state.extra_frame :].clone()
+
+            if params["O_noise_reduce"] and params["function"] == "vc":
+                self.output_buffer[: -state.block_frame] = self.output_buffer[state.block_frame :].clone()
+                self.output_buffer[-state.block_frame :] = infer_wav[-state.block_frame :]
+                infer_wav = self.tg(infer_wav.unsqueeze(0), self.output_buffer.unsqueeze(0)).squeeze(0)
+
+            if float(params["rms_mix_rate"]) < 1 and params["function"] == "vc":
+                if params["I_noise_reduce"]:
+                    input_wav = self.input_wav_denoise[state.extra_frame :]
+                else:
+                    input_wav = self.input_wav[state.extra_frame :]
+                rms1 = librosa.feature.rms(
+                    y=input_wav[: infer_wav.shape[0]].cpu().numpy(),
+                    frame_length=4 * zc,
+                    hop_length=zc,
+                )
+                rms1 = torch.from_numpy(rms1).to(self.config.device)
+                rms1 = F.interpolate(
+                    rms1.unsqueeze(0), size=infer_wav.shape[0] + 1, mode="linear", align_corners=True
+                )[0, 0, :-1]
+                rms2 = librosa.feature.rms(
+                    y=infer_wav[:].cpu().numpy(), frame_length=4 * zc, hop_length=zc
+                )
+                rms2 = torch.from_numpy(rms2).to(self.config.device)
+                rms2 = F.interpolate(
+                    rms2.unsqueeze(0), size=infer_wav.shape[0] + 1, mode="linear", align_corners=True
+                )[0, 0, :-1]
+                rms2 = torch.max(rms2, torch.zeros_like(rms2) + 1e-3)
+                infer_wav *= torch.pow(rms1 / rms2, 1.0 - float(params["rms_mix_rate"]))
+
+            conv_input = infer_wav[None, None, : state.sola_buffer_frame + state.sola_search_frame]
+            cor_nom = F.conv1d(conv_input, self.sola_buffer[None, None, :])
+            cor_den = torch.sqrt(F.conv1d(conv_input**2, self.sola_den_kernel) + 1e-8)
+            sola_offset = int(torch.argmax(cor_nom[0, 0] / cor_den[0, 0]))
+            infer_wav = infer_wav[sola_offset:]
+            infer_wav[: state.sola_buffer_frame] *= self.fade_in_window
+            infer_wav[: state.sola_buffer_frame] += self.sola_buffer * self.fade_out_window
+            self.sola_buffer[:] = infer_wav[
+                state.block_frame : state.block_frame + state.sola_buffer_frame
+            ]
+            outdata[:] = (
+                infer_wav[: state.block_frame]
+                .repeat(state.channels, 1)
+                .t()
+                .cpu()
+                .numpy()
+            )
+            elapsed = (time.perf_counter() - start_time) * 1000
+            self.metrics["infer_time_ms"] = int(elapsed)
+            self.metrics["sola_offset"] = sola_offset
+            self.metrics["callback_count"] = int(self.metrics["callback_count"]) + 1
+            self.metrics["last_callback_ts"] = time.time()
+        except Exception as exc:
+            outdata.fill(0)
+            self.last_error = f"{type(exc).__name__}: {exc}"
+            log("callback error: %s", traceback.format_exc())
+
+    # ------------------------------------------------------------------ status
+    def status(self) -> Dict[str, Any]:
+        with self.lock:
+            env = read_vban_env()
+            return {
+                "running": self.running,
+                "loading": self.loading,
+                "restart_required": self.restart_required,
+                "last_error": self.last_error,
+                "config": dict(self.params),
+                "metrics": dict(self.metrics),
+                "vban": {
+                    "voicemeeter_ip": env.get("VOICEMEETER_IP", ""),
+                    "recv_port": env.get("VBAN_RECV_PORT", ""),
+                    "send_port": env.get("VBAN_SEND_PORT", ""),
+                    "recv_stream": env.get("VBAN_RECV_STREAM", ""),
+                    "send_stream": env.get("VBAN_SEND_STREAM", ""),
+                },
+                "hostapis": self.hostapis,
+            }
+
+
+engine = RealtimeEngine()
+
+
+# ---------------------------------------------------------------------- schemas
+class ParamsPayload(BaseModel):
+    pth_path: Optional[str] = None
+    index_path: Optional[str] = None
+    sg_hostapi: Optional[str] = None
+    sg_wasapi_exclusive: Optional[bool] = None
+    sg_input_device: Optional[str] = None
+    sg_output_device: Optional[str] = None
+    sr_type: Optional[str] = None
+    threhold: Optional[float] = None
+    pitch: Optional[float] = None
+    formant: Optional[float] = None
+    index_rate: Optional[float] = None
+    rms_mix_rate: Optional[float] = None
+    f0method: Optional[str] = None
+    block_time: Optional[float] = None
+    crossfade_length: Optional[float] = None
+    extra_time: Optional[float] = None
+    I_noise_reduce: Optional[bool] = None
+    O_noise_reduce: Optional[bool] = None
+    function: Optional[str] = None
+
+    def updates(self) -> Dict[str, Any]:
+        return {key: value for key, value in self.dict().items() if value is not None}
+
+
+class StartPayload(BaseModel):
+    overrides: Optional[ParamsPayload] = None
+
+
+class VbanPayload(BaseModel):
+    voicemeeter_ip: Optional[str] = None
+    local_ip: Optional[str] = None
+    allow_ip: Optional[str] = None
+    recv_port: Optional[int] = None
+    send_port: Optional[int] = None
+    recv_stream: Optional[str] = None
+    send_stream: Optional[str] = None
+    sample_rate: Optional[int] = None
+    channels: Optional[int] = None
+    format: Optional[str] = None
+    recv_latency_ms: Optional[int] = None
+    send_min_ptime: Optional[int] = None
+    send_max_ptime: Optional[int] = None
+
+
+# ---------------------------------------------------------------------- app
+app = FastAPI(title="RVC Realtime Control", version="1.0.0")
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=False,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+@app.get("/api/status")
+def api_status() -> Dict[str, Any]:
+    return engine.status()
+
+
+@app.get("/api/models")
+def api_models() -> Dict[str, List[str]]:
+    return engine.list_models()
+
+
+@app.get("/api/devices")
+def api_devices(hostapi: Optional[str] = Query(default=None)) -> Dict[str, Any]:
+    return engine.list_devices(hostapi)
+
+
+@app.post("/api/devices/reload")
+def api_devices_reload() -> Dict[str, Any]:
+    with engine.lock:
+        if engine.running:
+            raise HTTPException(status_code=409, detail="stop the stream before reloading devices")
+    engine.refresh_devices(reload=True)
+    engine.normalize_device_selection()
+    return engine.list_devices()
+
+
+@app.patch("/api/params")
+def api_patch_params(payload: ParamsPayload) -> Dict[str, Any]:
+    updates = payload.updates()
+    if not updates:
+        return {"changed": False, "status": engine.status()}
+    try:
+        result = engine.update_params(updates)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"changed": bool(result["hot"] or result["cold"]), **result, "status": engine.status()}
+
+
+@app.post("/api/start")
+def api_start(payload: Optional[StartPayload] = None) -> Dict[str, Any]:
+    overrides = payload.overrides.updates() if payload and payload.overrides else None
+    try:
+        engine.start(overrides)
+    except RuntimeError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:  # audio device or model failure
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+    return engine.status()
+
+
+@app.post("/api/stop")
+def api_stop() -> Dict[str, Any]:
+    engine.stop()
+    return engine.status()
+
+
+@app.post("/api/restart")
+def api_restart() -> Dict[str, Any]:
+    try:
+        engine.restart()
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+    return engine.status()
+
+
+# ---------------------------------------------------------------------- VBAN
+def _vban_snapshot(with_ping: bool) -> Dict[str, Any]:
+    with engine.lock:
+        params = dict(engine.params)
+    return vban_manager.collect(
+        VBAN_ENV_PATH,
+        VBAN_DROPIN_PATH,
+        NOW_DIR,
+        params,
+        ROUTE_LOG_PATH,
+        with_ping=with_ping,
+    )
+
+
+@app.get("/api/vban")
+def api_vban() -> Dict[str, Any]:
+    return _vban_snapshot(with_ping=False)
+
+
+@app.post("/api/vban/diagnose")
+def api_vban_diagnose() -> Dict[str, Any]:
+    return _vban_snapshot(with_ping=True)
+
+
+@app.put("/api/vban")
+def api_vban_update(payload: VbanPayload) -> Dict[str, Any]:
+    updates = {key: value for key, value in payload.dict().items() if value is not None}
+    try:
+        with engine.lock:
+            current = vban_manager.load_vban_config(VBAN_ENV_PATH)
+            merged = vban_manager.normalize(updates, current)
+            vban_manager.write_env_file(VBAN_ENV_PATH, merged)
+            vban_manager.write_dropin(VBAN_DROPIN_PATH, merged, VBAN_ENV_PATH, NOW_DIR)
+    except vban_manager.VbanConfigError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except OSError as exc:
+        raise HTTPException(status_code=500, detail=f"写入 VBAN 配置失败：{exc}") from exc
+
+    with engine.lock:
+        was_running = engine.running
+    if was_running:
+        engine.stop()
+
+    code, output = vban_manager.run(
+        [
+            "systemctl",
+            "--user",
+            "restart",
+            "pipewire.service",
+            "wireplumber.service",
+            "pipewire-pulse.service",
+            "rvc-vban-route.service",
+        ],
+        timeout=25.0,
+    )
+    time.sleep(1.2)
+    try:
+        engine.refresh_devices(reload=True)
+        engine.normalize_device_selection()
+    except Exception as exc:
+        log("device refresh after VBAN reload failed: %s", exc)
+
+    restored = False
+    restore_error: Optional[str] = None
+    if was_running:
+        try:
+            engine.start()
+            restored = True
+        except Exception as exc:
+            restore_error = f"{type(exc).__name__}: {exc}"
+            log("restore after VBAN reload failed: %s", traceback.format_exc())
+
+    snapshot = _vban_snapshot(with_ping=False)
+    snapshot["applied"] = True
+    snapshot["systemctl_ok"] = code == 0
+    snapshot["systemctl_output"] = output.strip()[-2000:]
+    snapshot["was_running"] = was_running
+    snapshot["restored"] = restored
+    snapshot["restore_error"] = restore_error
+    return snapshot
+
+
+# ---------------------------------------------------------------------- static SPA
+if (WEB_DIST / "assets").is_dir():
+    app.mount("/assets", StaticFiles(directory=str(WEB_DIST / "assets")), name="assets")
+
+
+@app.get("/")
+def index() -> Any:
+    page = WEB_DIST / "index.html"
+    if page.is_file():
+        return FileResponse(page, headers={"Cache-Control": "no-store"})
+    return JSONResponse(
+        status_code=503,
+        content={"detail": "frontend not built: run npm run build in realtime_web"},
+    )
+
+
+@app.get("/{path:path}")
+def static_files(path: str) -> Any:
+    if path.startswith("api/"):
+        raise HTTPException(status_code=404, detail="unknown endpoint")
+    candidate = (WEB_DIST / path).resolve()
+    if WEB_DIST.resolve() in candidate.parents and candidate.is_file():
+        return FileResponse(candidate, headers={"Cache-Control": "no-store"})
+    page = WEB_DIST / "index.html"
+    if page.is_file():
+        return FileResponse(page, headers={"Cache-Control": "no-store"})
+    raise HTTPException(status_code=404, detail="not found")
+
+
+def main() -> None:
+    if CLI.autostart_vc:
+        try:
+            engine.start()
+        except Exception:
+            log("autostart failed: %s", traceback.format_exc())
+
+    import uvicorn
+
+    class BoundedServer(uvicorn.Server):
+        """uvicorn that refuses to wait forever for keep-alive connections.
+
+        The panel polls ``/api/status`` every 1.5 s over a persistent
+        connection, and ``Server.shutdown`` blocks until every connection
+        drains.  ``Server.serve`` installs its own signal handlers, which
+        overwrite anything set before ``run()``, so the bounded stop has to be
+        attached by overriding ``install_signal_handlers``.
+        """
+
+        stop_deadline_s = 3.0
+
+        def install_signal_handlers(self) -> None:
+            for signal_number in (signal.SIGTERM, signal.SIGINT):
+                try:
+                    signal.signal(signal_number, self._handle_stop)
+                except (ValueError, OSError):
+                    pass
+
+        def _handle_stop(self, signum: int, frame: object) -> None:
+            if self.should_exit:
+                os._exit(0)
+            log("signal %s received; exit within %.0fs", signum, self.stop_deadline_s)
+            self.should_exit = True
+            watchdog = threading.Timer(self.stop_deadline_s, os._exit, (0,))
+            watchdog.daemon = True
+            watchdog.start()
+
+    config = uvicorn.Config(
+        app,
+        host=CLI.host,
+        port=CLI.port,
+        log_level="info",
+        timeout_graceful_shutdown=3,
+    )
+    BoundedServer(config).run()
+
+
+if __name__ == "__main__":
+    main()

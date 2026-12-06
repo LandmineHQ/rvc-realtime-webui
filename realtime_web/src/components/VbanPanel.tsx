@@ -1,0 +1,701 @@
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Separator } from "@/components/ui/separator";
+import { SelectField, type SelectOption } from "@/components/fields";
+import { api, ApiError } from "@/lib/client";
+import type { ApiState } from "@/hooks/useRealtimeApi";
+import type {
+  VbanCheckStatus,
+  VbanConfig,
+  VbanResponse,
+  VbanUpdateResponse,
+} from "@/lib/types";
+import { cn } from "@/lib/utils";
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Copy,
+  Loader2,
+  Network,
+  Radio,
+  RefreshCw,
+  RotateCcw,
+  Save,
+  Stethoscope,
+  XCircle,
+} from "lucide-react";
+
+const FORMAT_OPTIONS: SelectOption[] = [
+  { value: "S16LE", label: "S16LE · 16 位整数" },
+  { value: "S24LE", label: "S24LE · 24 位整数" },
+  { value: "F32LE", label: "F32LE · 32 位浮点" },
+];
+
+const SAMPLE_RATE_OPTIONS: SelectOption[] = [
+  { value: "44100", label: "44100 Hz" },
+  { value: "48000", label: "48000 Hz" },
+  { value: "96000", label: "96000 Hz" },
+];
+
+const CHANNEL_OPTIONS: SelectOption[] = [
+  { value: "1", label: "1 · 单声道" },
+  { value: "2", label: "2 · 立体声" },
+];
+
+type FormState = Record<keyof VbanConfig, string>;
+
+function toForm(config: VbanConfig): FormState {
+  return {
+    voicemeeter_ip: config.voicemeeter_ip,
+    local_ip: config.local_ip,
+    allow_ip: config.allow_ip,
+    recv_port: String(config.recv_port),
+    send_port: String(config.send_port),
+    recv_stream: config.recv_stream,
+    send_stream: config.send_stream,
+    sample_rate: String(config.sample_rate),
+    channels: String(config.channels),
+    format: config.format,
+    recv_latency_ms: String(config.recv_latency_ms),
+    send_min_ptime: String(config.send_min_ptime),
+    send_max_ptime: String(config.send_max_ptime),
+  };
+}
+
+function toPayload(form: FormState): Partial<VbanConfig> {
+  const num = (value: string) => Number.parseInt(value.trim(), 10);
+  return {
+    voicemeeter_ip: form.voicemeeter_ip.trim(),
+    local_ip: form.local_ip.trim(),
+    allow_ip: form.allow_ip.trim(),
+    recv_port: num(form.recv_port),
+    send_port: num(form.send_port),
+    recv_stream: form.recv_stream.trim(),
+    send_stream: form.send_stream.trim(),
+    sample_rate: num(form.sample_rate),
+    channels: num(form.channels),
+    format: form.format as VbanConfig["format"],
+    recv_latency_ms: num(form.recv_latency_ms),
+    send_min_ptime: num(form.send_min_ptime),
+    send_max_ptime: num(form.send_max_ptime),
+  };
+}
+
+function describe(error: unknown): string {
+  if (error instanceof ApiError) return error.message;
+  if (error instanceof Error) return error.message;
+  return String(error);
+}
+
+/** navigator.clipboard is unavailable over plain http on a LAN address. */
+async function copyText(text: string): Promise<boolean> {
+  try {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {
+    /* fall through to the legacy path */
+  }
+  try {
+    const holder = document.createElement("textarea");
+    holder.value = text;
+    holder.setAttribute("readonly", "");
+    holder.style.position = "fixed";
+    holder.style.opacity = "0";
+    document.body.appendChild(holder);
+    holder.select();
+    const ok = document.execCommand("copy");
+    document.body.removeChild(holder);
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
+const CHECK_TONE: Record<VbanCheckStatus, { icon: typeof CheckCircle2; className: string }> = {
+  ok: { icon: CheckCircle2, className: "text-emerald-600 dark:text-emerald-400" },
+  warn: { icon: AlertTriangle, className: "text-amber-600 dark:text-amber-400" },
+  error: { icon: XCircle, className: "text-destructive" },
+};
+
+function ServiceRow({ name, state }: { name: string; state: { active: string; enabled: string } }) {
+  const active = state.active === "active";
+  return (
+    <div className="flex items-center gap-2 text-[11px]">
+      <span
+        className={cn(
+          "h-1.5 w-1.5 shrink-0 rounded-full",
+          active ? "bg-emerald-500" : "bg-destructive",
+        )}
+      />
+      <span className="truncate font-mono text-muted-foreground">
+        {name.replace(".service", "")}
+      </span>
+      <span className="ml-auto shrink-0 font-mono text-[10px] text-muted-foreground/70">
+        {state.active}
+        {state.enabled !== "enabled" ? ` · ${state.enabled}` : ""}
+      </span>
+    </div>
+  );
+}
+
+function Field({
+  label,
+  hint,
+  children,
+}: {
+  label: string;
+  hint?: string;
+  children: ReactNode;
+}) {
+  return (
+    <div className="space-y-1.5">
+      <Label className="text-xs font-medium text-muted-foreground">{label}</Label>
+      {children}
+      {hint ? <p className="text-[11px] leading-relaxed text-muted-foreground/70">{hint}</p> : null}
+    </div>
+  );
+}
+
+export function VbanPanel({ api: state }: { api: ApiState }) {
+  const [snapshot, setSnapshot] = useState<VbanResponse | null>(null);
+  const [form, setForm] = useState<FormState | null>(null);
+  const [dirty, setDirty] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [diagnosing, setDiagnosing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [copied, setCopied] = useState<string | null>(null);
+
+  const load = useCallback(async (options?: { keepDraft?: boolean }) => {
+    setLoading(true);
+    try {
+      const next = await api.vban();
+      setSnapshot(next);
+      if (!options?.keepDraft) {
+        setForm(toForm(next.config));
+        setDirty(false);
+      }
+      setError(null);
+    } catch (err) {
+      setError(`读取 VBAN 状态失败：${describe(err)}`);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  useEffect(() => {
+    if (!notice) return;
+    const timer = window.setTimeout(() => setNotice(null), 6000);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
+
+  useEffect(() => {
+    if (!copied) return;
+    const timer = window.setTimeout(() => setCopied(null), 2000);
+    return () => window.clearTimeout(timer);
+  }, [copied]);
+
+  const update = (key: keyof VbanConfig, value: string) => {
+    setForm((current) => (current ? { ...current, [key]: value } : current));
+    setDirty(true);
+  };
+
+  const self = snapshot?.self_info;
+  const connections = snapshot?.connections;
+  const diagnostics = snapshot?.diagnostics;
+  const config = snapshot?.config;
+
+  const lanAddresses = self?.lan_addresses ?? [];
+  const primaryAddress = lanAddresses[0] ?? "";
+  const endpoint = primaryAddress ? `${primaryAddress}:${config?.recv_port ?? 6980}` : "";
+
+  const localIpOptions = useMemo<SelectOption[]>(() => {
+    const options: SelectOption[] = [{ value: "0.0.0.0", label: "0.0.0.0 · 所有网卡" }];
+    for (const item of self?.interfaces ?? []) {
+      if (item.loopback) continue;
+      options.push({
+        value: item.address,
+        label: `${item.address}/${item.prefix} · ${item.name}`,
+      });
+    }
+    return options;
+  }, [self?.interfaces]);
+
+  const nodes = Object.entries(connections?.nodes ?? {});
+  const sinks = nodes.filter(([name]) => !name.endsWith(".monitor"));
+  const sessions = connections?.sessions ?? [];
+  const checks = diagnostics?.checks ?? [];
+  const routeLog = connections?.route_log ?? [];
+
+  const handleCopy = async (text: string, label: string) => {
+    const ok = await copyText(text);
+    setCopied(ok ? label : null);
+    if (!ok) setError("浏览器拒绝了剪贴板访问，请手工复制。");
+  };
+
+  const handleReset = () => {
+    if (!config) return;
+    setForm(toForm(config));
+    setDirty(false);
+    setNotice("已恢复为当前生效值");
+  };
+
+  const handleSave = async () => {
+    if (!form) return;
+    setSaving(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const result: VbanUpdateResponse = await api.updateVban(toPayload(form));
+      setSnapshot(result);
+      setForm(toForm(result.config));
+      setDirty(false);
+      const parts = ["VBAN 配置已写入并重载 PipeWire"];
+      if (result.was_running) {
+        parts.push(result.restored ? "变声流已自动恢复" : "变声流未能自动恢复，请在顶部重新启动");
+      }
+      if (!result.systemctl_ok) parts.push("systemd 重载返回非零退出码");
+      setNotice(parts.join("；"));
+      if (result.restore_error) setError(`恢复音频流失败：${result.restore_error}`);
+      if (result.systemctl_output) setError(result.systemctl_output);
+      await state.refreshStatus();
+      await state.loadDevices();
+    } catch (err) {
+      setError(describe(err));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDiagnose = async () => {
+    setDiagnosing(true);
+    setError(null);
+    try {
+      const next = await api.diagnoseVban();
+      setSnapshot((current) =>
+        current ? { ...next, config: current.config } : next,
+      );
+      if (form && !dirty) setForm(toForm(next.config));
+      const issues = next.diagnostics.errors + next.diagnostics.warnings;
+      setNotice(
+        issues === 0
+          ? "诊断完成：全部检查通过"
+          : `诊断完成：${next.diagnostics.errors} 项错误、${next.diagnostics.warnings} 项警告`,
+      );
+    } catch (err) {
+      setError(`诊断失败：${describe(err)}`);
+    } finally {
+      setDiagnosing(false);
+    }
+  };
+
+  return (
+    <div className="space-y-5">
+      {error ? (
+        <div className="rounded-lg border border-destructive/50 bg-destructive/10 px-3 py-2 text-[11px] leading-relaxed text-destructive whitespace-pre-wrap">
+          {error}
+        </div>
+      ) : null}
+      {notice ? (
+        <div className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-[11px] leading-relaxed text-emerald-700 dark:text-emerald-300">
+          {notice}
+        </div>
+      ) : null}
+
+      {/* ------------------------------------------------ 卡片 1：本机与连接信息 */}
+      <Card>
+        <CardHeader className="flex-row items-start justify-between space-y-0">
+          <div className="space-y-1">
+            <CardTitle>本机与连接</CardTitle>
+            <CardDescription>
+              本机地址、UDP 监听、虚拟音频节点与当前 VBAN 来流。
+            </CardDescription>
+          </div>
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={loading}
+            onClick={() => void load({ keepDraft: dirty })}
+          >
+            {loading ? <Loader2 className="animate-spin" /> : <RefreshCw />}
+            刷新
+          </Button>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div className="grid gap-3 sm:grid-cols-3">
+            <div className="space-y-0.5">
+              <div className="text-[10px] uppercase tracking-wider text-muted-foreground/70">
+                主机名
+              </div>
+              <div className="truncate font-mono text-xs">{self?.hostname ?? "—"}</div>
+            </div>
+            <div className="space-y-0.5">
+              <div className="text-[10px] uppercase tracking-wider text-muted-foreground/70">
+                局域网地址
+              </div>
+              <div className="flex items-center gap-1.5">
+                <span className="truncate font-mono text-xs">
+                  {lanAddresses.length > 0 ? lanAddresses.join(", ") : "未检测到"}
+                </span>
+                {endpoint ? (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="h-6 px-1.5"
+                    title={`复制 ${endpoint}`}
+                    onClick={() => void handleCopy(endpoint, endpoint)}
+                  >
+                    <Copy className="h-3 w-3" />
+                  </Button>
+                ) : null}
+              </div>
+              {copied ? (
+                <div className="text-[10px] text-emerald-600 dark:text-emerald-400">
+                  已复制 {copied}
+                </div>
+              ) : null}
+            </div>
+            <div className="space-y-1">
+              <div className="text-[10px] uppercase tracking-wider text-muted-foreground/70">
+                UDP 监听
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <Badge variant={self?.listening ? "success" : "destructive"}>
+                  {self?.listening ? "监听中" : "未监听"}
+                </Badge>
+                <span className="font-mono text-[11px] text-muted-foreground">
+                  :{config?.recv_port ?? "—"}
+                </span>
+              </div>
+              <div className="truncate font-mono text-[10px] text-muted-foreground/70">
+                {(self?.listeners ?? []).map((item) => item.process || item.local).join(", ") ||
+                  "无进程"}
+              </div>
+            </div>
+          </div>
+
+          <Separator />
+
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="space-y-2">
+              <div className="flex items-center gap-1.5 text-[10px] uppercase tracking-wider text-muted-foreground/70">
+                <Network className="h-3 w-3" />
+                虚拟音频节点
+              </div>
+              {sinks.length === 0 ? (
+                <p className="text-[11px] text-muted-foreground/70">未检测到 rvc_vban 节点</p>
+              ) : (
+                <div className="space-y-1.5">
+                  {sinks.map(([name, node]) => (
+                    <div key={name} className="flex items-center gap-2 text-[11px]">
+                      <span className="truncate font-mono">{name}</span>
+                      <Badge variant="outline" className="shrink-0 text-[10px]">
+                        {node.kind}
+                      </Badge>
+                      <span className="ml-auto shrink-0 font-mono text-[10px] text-muted-foreground/70">
+                        {node.format} · {node.state}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="space-y-2">
+              <div className="text-[10px] uppercase tracking-wider text-muted-foreground/70">
+                用户级服务
+              </div>
+              <div className="space-y-1">
+                {Object.entries(self?.services ?? {}).map(([name, item]) => (
+                  <ServiceRow key={name} name={name} state={item} />
+                ))}
+              </div>
+            </div>
+          </div>
+
+          <Separator />
+
+          <div className="space-y-2">
+            <div className="flex items-center gap-1.5 text-[10px] uppercase tracking-wider text-muted-foreground/70">
+              <Radio className="h-3 w-3" />
+              活跃来流
+            </div>
+            {sessions.length === 0 ? (
+              <p className="text-[11px] leading-relaxed text-muted-foreground/70">
+                尚未收到来自 {config?.voicemeeter_ip ?? "Voicemeeter"} 的 VBAN 流；请在
+                Voicemeeter 的 Stream Out 中将目标指向 {endpoint || "本机 IP:端口"}，频道名
+                <span className="font-mono"> {config?.recv_stream ?? "Stream1"}</span>。
+              </p>
+            ) : (
+              <div className="space-y-1.5">
+                {sessions.map((item) => (
+                  <div
+                    key={item.node}
+                    className="flex flex-wrap items-center gap-2 rounded-lg border border-border/60 bg-secondary/40 px-2.5 py-1.5 text-[11px]"
+                  >
+                    <span className="font-mono">{item.stream}</span>
+                    <span className="text-muted-foreground">←</span>
+                    <span className="font-mono text-muted-foreground">
+                      {item.peer_ip}:{item.peer_port}
+                    </span>
+                    <Badge variant="outline" className="text-[10px]">
+                      {item.state}
+                    </Badge>
+                    <Badge
+                      variant={item.routed ? "success" : "warning"}
+                      className="ml-auto text-[10px]"
+                    >
+                      {item.routed ? "已路由" : "未路由"}
+                    </Badge>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* ------------------------------------------------------ 卡片 2：VBAN 配置 */}
+      <Card>
+        <CardHeader>
+          <CardTitle>VBAN 配置</CardTitle>
+          <CardDescription>
+            写入 <span className="font-mono">vban.env</span> 与用户级 PipeWire drop-in（
+            <span className="font-mono">~/.config/pipewire/pipewire.conf.d/</span>
+            ），保存后立即重载。应用时会短暂重启 PipeWire，运行中的变声流会自动恢复。
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="Voicemeeter IP" hint="VBAN 发送目标，即 Voicemeeter 所在主机。">
+              <Input
+                value={form?.voicemeeter_ip ?? ""}
+                disabled={!form || saving}
+                placeholder="192.168.31.43"
+                onChange={(event) => update("voicemeeter_ip", event.target.value)}
+              />
+            </Field>
+            <Field label="允许来源 IP" hint="留空表示接受任意来源；填写后仅接受该地址的来流。">
+              <Input
+                value={form?.allow_ip ?? ""}
+                disabled={!form || saving}
+                placeholder="留空 = 不限"
+                onChange={(event) => update("allow_ip", event.target.value)}
+              />
+            </Field>
+          </div>
+
+          <SelectField
+            label="本机监听 IP"
+            value={form?.local_ip ?? "0.0.0.0"}
+            options={localIpOptions}
+            disabled={!form || saving}
+            onValueChange={(next) => update("local_ip", next)}
+            note="0.0.0.0 监听所有网卡；绑定具体网卡可避免多网卡环境下来流落到错误接口。"
+          />
+
+          <Separator />
+
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="接收 Stream 名" hint="须与 Voicemeeter Stream Out 的频道名一致，1–16 个字符。">
+              <Input
+                value={form?.recv_stream ?? ""}
+                disabled={!form || saving}
+                placeholder="Stream1"
+                onChange={(event) => update("recv_stream", event.target.value)}
+              />
+            </Field>
+            <Field label="接收端口" hint="UDP 1024–65535。">
+              <Input
+                value={form?.recv_port ?? ""}
+                disabled={!form || saving}
+                inputMode="numeric"
+                onChange={(event) => update("recv_port", event.target.value)}
+              />
+            </Field>
+            <Field label="发送 Stream 名" hint="回送 Voicemeeter 时使用的频道名。">
+              <Input
+                value={form?.send_stream ?? ""}
+                disabled={!form || saving}
+                placeholder="Stream1"
+                onChange={(event) => update("send_stream", event.target.value)}
+              />
+            </Field>
+            <Field label="发送端口" hint="Voicemeeter Stream In 的监听端口。">
+              <Input
+                value={form?.send_port ?? ""}
+                disabled={!form || saving}
+                inputMode="numeric"
+                onChange={(event) => update("send_port", event.target.value)}
+              />
+            </Field>
+          </div>
+
+          <Separator />
+
+          <div className="grid gap-4 sm:grid-cols-2">
+            <SelectField
+              label="采样率"
+              value={form?.sample_rate ?? "48000"}
+              options={SAMPLE_RATE_OPTIONS}
+              disabled={!form || saving}
+              onValueChange={(next) => update("sample_rate", next)}
+              note="须与 Voicemeeter 引擎采样率一致，否则会出现变调或重采样抖动。"
+            />
+            <SelectField
+              label="声道数"
+              value={form?.channels ?? "2"}
+              options={CHANNEL_OPTIONS}
+              disabled={!form || saving}
+              onValueChange={(next) => update("channels", next)}
+            />
+          </div>
+
+          <SelectField
+            label="发送音频格式"
+            value={form?.format ?? "S16LE"}
+            options={FORMAT_OPTIONS}
+            disabled={!form || saving}
+            onValueChange={(next) => update("format", next)}
+            note="S16LE 兼容性最好；F32LE 动态范围更大但带宽翻倍。"
+          />
+
+          <div className="grid gap-4 sm:grid-cols-3">
+            <Field label="接收缓冲 (ms)" hint="5–200。Voicemeeter 侧 20–30 ms 通常足够。">
+              <Input
+                value={form?.recv_latency_ms ?? ""}
+                disabled={!form || saving}
+                inputMode="numeric"
+                onChange={(event) => update("recv_latency_ms", event.target.value)}
+              />
+            </Field>
+            <Field label="最小封包间隔 (ms)" hint="1–50。">
+              <Input
+                value={form?.send_min_ptime ?? ""}
+                disabled={!form || saving}
+                inputMode="numeric"
+                onChange={(event) => update("send_min_ptime", event.target.value)}
+              />
+            </Field>
+            <Field label="最大封包间隔 (ms)" hint="1–50，且不小于最小值。">
+              <Input
+                value={form?.send_max_ptime ?? ""}
+                disabled={!form || saving}
+                inputMode="numeric"
+                onChange={(event) => update("send_max_ptime", event.target.value)}
+              />
+            </Field>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <Button disabled={!form || !dirty || saving} onClick={() => void handleSave()}>
+              {saving ? <Loader2 className="animate-spin" /> : <Save />}
+              保存并应用
+            </Button>
+            <Button variant="outline" disabled={!form || saving || !dirty} onClick={handleReset}>
+              <RotateCcw />
+              重置
+            </Button>
+            <span className="text-[11px] text-muted-foreground/70">
+              {dirty ? "存在未保存的修改" : "当前表单与生效配置一致"}
+            </span>
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* ---------------------------------------------- 卡片 3：诊断与路由日志 */}
+      <Card>
+        <CardHeader className="flex-row items-start justify-between space-y-0">
+          <div className="space-y-1">
+            <CardTitle>VBAN 诊断</CardTitle>
+            <CardDescription>
+              检查音频栈、监听端口、虚拟节点、来流路由与对端连通性。
+            </CardDescription>
+          </div>
+          <div className="flex items-center gap-2">
+            {diagnostics ? (
+              <Badge
+                variant={
+                  diagnostics.errors > 0 ? "destructive" : diagnostics.warnings > 0 ? "warning" : "success"
+                }
+              >
+                {diagnostics.errors > 0
+                  ? `${diagnostics.errors} 错误`
+                  : diagnostics.warnings > 0
+                    ? `${diagnostics.warnings} 警告`
+                    : "全部通过"}
+              </Badge>
+            ) : null}
+            <Button variant="outline" size="sm" disabled={diagnosing} onClick={() => void handleDiagnose()}>
+              {diagnosing ? <Loader2 className="animate-spin" /> : <Stethoscope />}
+              立即诊断
+            </Button>
+          </div>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div className="space-y-1.5">
+            {checks.length === 0 ? (
+              <p className="text-[11px] text-muted-foreground/70">尚未执行诊断</p>
+            ) : (
+              checks.map((item) => {
+                const tone = CHECK_TONE[item.status];
+                const Icon = tone.icon;
+                return (
+                  <div key={item.id} className="flex items-start gap-2 rounded-lg border border-border/50 px-2.5 py-2">
+                    <Icon className={cn("mt-0.5 h-3.5 w-3.5 shrink-0", tone.className)} />
+                    <div className="min-w-0 space-y-0.5">
+                      <div className="text-[11px] font-medium">{item.label}</div>
+                      <div className="break-words font-mono text-[10px] leading-relaxed text-muted-foreground/80">
+                        {item.detail}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+
+          {connections?.ping ? (
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px]">
+              <span className="text-muted-foreground">ICMP 探测</span>
+              <span className="font-mono">
+                {config?.voicemeeter_ip} {connections.ping.reachable ? "可达" : "不可达"}
+              </span>
+              <span className="font-mono text-muted-foreground">
+                RTT {connections.ping.rtt_ms !== null ? `${connections.ping.rtt_ms.toFixed(2)} ms` : "—"}
+              </span>
+              <span className="font-mono text-muted-foreground">
+                用时 {connections.ping.elapsed_ms} ms
+              </span>
+            </div>
+          ) : null}
+
+          <Separator />
+
+          <div className="space-y-1.5">
+            <div className="text-[10px] uppercase tracking-wider text-muted-foreground/70">
+              路由日志（最新 15 行）
+            </div>
+            <pre className="max-h-48 overflow-auto rounded-lg border border-border/60 bg-secondary/40 p-2.5 font-mono text-[10px] leading-relaxed text-muted-foreground">
+{routeLog.length > 0 ? routeLog.join("\n") : "暂无日志"}
+            </pre>
+            <p className="text-[11px] text-muted-foreground/70">
+              配置已随控制台保存，重启后由 <span className="font-mono">rvc-vban-route.service</span> 自动重建路由。
+            </p>
+          </div>
+        </CardContent>
+      </Card>
+    </div>
+  );
+}

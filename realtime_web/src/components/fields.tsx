@@ -98,17 +98,21 @@ export function LocalSliderField({ value, onCommit, ...rest }: LocalSliderFieldP
 
 export interface SwitchFieldProps {
   label: string;
+  tag?: string;
   hint?: string;
   checked: boolean;
   disabled?: boolean;
   onChange: (checked: boolean) => void;
 }
 
-export function SwitchField({ label, hint, checked, disabled, onChange }: SwitchFieldProps) {
+export function SwitchField({ label, tag, hint, checked, disabled, onChange }: SwitchFieldProps) {
   return (
     <div className="flex items-start justify-between gap-4 rounded-lg border border-border/60 bg-secondary/40 px-3 py-2.5">
       <div className="space-y-0.5">
-        <Label className="text-xs font-medium text-foreground">{label}</Label>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Label className="text-xs font-medium text-foreground">{label}</Label>
+          {tag ? <ParamTag name={tag} /> : null}
+        </div>
         {hint ? <p className="text-[11px] leading-relaxed text-muted-foreground">{hint}</p> : null}
       </div>
       <Switch checked={checked} disabled={disabled} onCheckedChange={onChange} />

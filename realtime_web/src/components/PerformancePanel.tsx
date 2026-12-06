@@ -1,7 +1,9 @@
+import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
-import { LocalSliderField } from "@/components/fields";
+import { LocalSliderField, SliderField, SwitchField } from "@/components/fields";
 import type { ApiState } from "@/hooks/useRealtimeApi";
+import { useHotParams } from "@/hooks/useHotParams";
 import { cn } from "@/lib/utils";
 
 export function PerformancePanel({ api }: { api: ApiState }) {
@@ -9,11 +11,20 @@ export function PerformancePanel({ api }: { api: ApiState }) {
   const config = status?.config;
   const metrics = status?.metrics;
   const running = Boolean(status?.running);
+  const { pick, set } = useHotParams(config, api.patch);
 
   const inferMs = metrics?.infer_time_ms ?? 0;
   const budgetMs = config ? Math.round(config.block_time * 1000) : 0;
   const ratio = budgetMs > 0 && inferMs > 0 ? inferMs / budgetMs : 0;
-  const overBudget = running && ratio > 1;
+  const sleeping = running && Boolean(metrics?.inference_sleeping);
+  const overBudget = running && !sleeping && ratio > 1;
+
+  const silenceSkip = Boolean(pick("silence_skip") ?? true);
+  const silenceThreshold = pick("silence_threshold") ?? -55;
+  const silenceHold = pick("silence_hold") ?? 1.5;
+  const skipped = metrics?.sleep_skipped_blocks ?? 0;
+  const wakes = metrics?.sleep_wake_count ?? 0;
+  const peakDb = metrics?.input_peak_db ?? -120;
 
   return (
     <div className="space-y-5">
@@ -62,6 +73,56 @@ export function PerformancePanel({ api }: { api: ApiState }) {
       </Card>
 
       <Card>
+        <CardHeader className="flex-row items-start justify-between space-y-0">
+          <div className="space-y-1">
+            <CardTitle>静音休眠（省电）</CardTitle>
+            <CardDescription>
+              输入持续处于低电平时跳过 GPU 空推理；重新出现声音时以空白上下文重建，不拼接旧状态。
+            </CardDescription>
+          </div>
+          <Badge variant={sleeping ? "secondary" : running ? "success" : "secondary"}>
+            {sleeping ? "休眠中" : running ? "推理活跃" : "待机"}
+          </Badge>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <SwitchField
+            label="启用静音休眠"
+            tag="silence_skip"
+            checked={silenceSkip}
+            hint="热参数，切换即时生效。仅作用于变声模式；监听模式始终直通。"
+            onChange={(checked) => set("silence_skip", checked)}
+          />
+          <SliderField
+            label="休眠触发阈值"
+            tag="silence_threshold"
+            value={silenceThreshold}
+            min={-90}
+            max={-20}
+            step={1}
+            disabled={!silenceSkip}
+            format={(value) => `${value.toFixed(0)} dBFS`}
+            hint={`低于该值的 10 ms 子帧被判为静音，须连续保持 ${silenceHold.toFixed(1)} s 才进入休眠。当前 10 ms 峰值 ${peakDb.toFixed(1)} dBFS。`}
+            onChange={(value) => set("silence_threshold", value)}
+          />
+          <SliderField
+            label="静音保持时长"
+            tag="silence_hold"
+            value={silenceHold}
+            min={0.2}
+            max={10}
+            step={0.1}
+            disabled={!silenceSkip}
+            format={(value) => `${value.toFixed(1)} s`}
+            hint="进入休眠前至少等待缓存尾音与 SOLA 缓冲排空，实际下限取该值与排空所需帧数的较大者。"
+            onChange={(value) => set("silence_hold", value)}
+          />
+          <div className="rounded-lg border border-border/60 bg-secondary/35 px-3 py-2 font-mono text-[11px] tabular-nums text-muted-foreground">
+            已跳过 {skipped} 块 · 唤醒 {wakes} 次 · 10 ms 峰值 {peakDb.toFixed(1)} dBFS
+          </div>
+        </CardContent>
+      </Card>
+
+      <Card>
         <CardHeader>
           <CardTitle>推理预算</CardTitle>
           <CardDescription>实测单块耗时与采样长度的比值，决定是否会出现欠载。</CardDescription>
@@ -70,8 +131,8 @@ export function PerformancePanel({ api }: { api: ApiState }) {
           <div className="flex items-baseline justify-between gap-3">
             <span className="text-[11px] text-muted-foreground">单块推理 / 预算</span>
             <span className="font-mono text-sm tabular-nums">
-              <span className={cn(overBudget ? "text-amber-600 dark:text-amber-400" : "text-emerald-600 dark:text-emerald-400")}>
-                {inferMs || "—"}
+              <span className={cn(sleeping ? "text-sky-600 dark:text-sky-400" : overBudget ? "text-amber-600 dark:text-amber-400" : "text-emerald-600 dark:text-emerald-400")}>
+                {sleeping ? "休眠" : inferMs || "—"}
               </span>
               <span className="text-muted-foreground"> / {budgetMs || "—"} ms</span>
             </span>
@@ -82,17 +143,19 @@ export function PerformancePanel({ api }: { api: ApiState }) {
                 "h-full rounded-full transition-all",
                 overBudget ? "bg-amber-500" : "bg-emerald-500",
               )}
-              style={{ width: `${Math.min(100, Math.max(2, ratio * 100))}%` }}
+              style={{ width: `${sleeping ? 0 : Math.min(100, Math.max(2, ratio * 100))}%` }}
             />
           </div>
           <p className="text-[11px] leading-relaxed text-muted-foreground/80">
-            {overBudget
-              ? `实时因子约 ${ratio.toFixed(2)}，输出会断续。建议把采样长度提到 ${
-                  Math.ceil((inferMs / 1000) * 20) / 20 + 0.05
-                } s 以上，或把额外推理时长降到 1.0 s。`
-              : running
-                ? `实时因子约 ${ratio.toFixed(2)}，仍有裕量。`
-                : "启动音频转换后可读取实测耗时。"}
+            {sleeping
+              ? `当前处于静音休眠，GPU 已停止空推理（已跳过 ${skipped} 块）。`
+              : overBudget
+                ? `实时因子约 ${ratio.toFixed(2)}，输出会断续。建议把采样长度提到 ${
+                    Math.ceil((inferMs / 1000) * 20) / 20 + 0.05
+                  } s 以上，或把额外推理时长降到 1.0 s。`
+                : running
+                  ? `实时因子约 ${ratio.toFixed(2)}，仍有裕量。`
+                  : "启动音频转换后可读取实测耗时。"}
           </p>
         </CardContent>
       </Card>

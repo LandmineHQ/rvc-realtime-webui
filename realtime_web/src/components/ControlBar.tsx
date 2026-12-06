@@ -129,9 +129,10 @@ export function ControlBar({ api }: { api: ApiState }) {
   const metrics = status?.metrics;
   const badge = statusBadge(api);
   const running = Boolean(status?.running);
+  const sleeping = running && Boolean(metrics?.inference_sleeping);
 
   const budgetMs = config ? Math.round(config.block_time * 1000) : 0;
-  const overBudget = running && (metrics?.infer_time_ms ?? 0) > budgetMs;
+  const overBudget = running && !sleeping && (metrics?.infer_time_ms ?? 0) > budgetMs;
   const delayTone = (metrics?.delay_time_ms ?? 0) > 750;
   const gpu = status?.gpu;
   const health = status?.vban_health;
@@ -152,6 +153,7 @@ export function ControlBar({ api }: { api: ApiState }) {
         {status?.restart_required ? (
           <Badge variant="warning">配置已变更，待重启生效</Badge>
         ) : null}
+        {sleeping ? <Badge variant="secondary">休眠省电</Badge> : null}
 
         <div className="flex items-center rounded-md border border-border/70 p-0.5 text-[11px]">
           {(["vc", "im"] as const).map((mode) => (
@@ -246,21 +248,25 @@ export function ControlBar({ api }: { api: ApiState }) {
             <span
               className={cn(
                 "font-mono text-lg leading-tight tabular-nums",
-                !metrics?.callback_count
-                  ? "text-foreground"
-                  : overBudget
-                    ? "text-amber-600 dark:text-amber-400"
-                    : "text-emerald-600 dark:text-emerald-400",
+                sleeping
+                  ? "text-sky-600 dark:text-sky-400"
+                  : !metrics?.callback_count
+                    ? "text-foreground"
+                    : overBudget
+                      ? "text-amber-600 dark:text-amber-400"
+                      : "text-emerald-600 dark:text-emerald-400",
               )}
             >
-              {metrics?.infer_time_ms ? metrics.infer_time_ms : "—"}
+              {sleeping ? "休眠" : metrics?.infer_time_ms ? metrics.infer_time_ms : "—"}
             </span>
             <span className="text-xs text-muted-foreground">
-              ms{budgetMs ? ` / ${budgetMs}` : ""}
+              {sleeping ? "0 ms" : `ms${budgetMs ? ` / ${budgetMs}` : ""}`}
             </span>
           </div>
           <div className="truncate text-[11px] text-muted-foreground/70">
-            SOLA {metrics?.sola_offset ?? "—"} 帧 · 回调 {metrics?.callback_count ?? 0}
+            {sleeping
+              ? `已跳过 ${metrics?.sleep_skipped_blocks ?? 0} 块 · 回调 ${metrics?.callback_count ?? 0}`
+              : `SOLA ${metrics?.sola_offset ?? "—"} 帧 · 回调 ${metrics?.callback_count ?? 0}`}
           </div>
         </div>
 

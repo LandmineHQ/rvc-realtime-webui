@@ -104,6 +104,12 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     "I_noise_reduce": False,
     "O_noise_reduce": False,
     "function": "vc",
+    # Idle gating: once the input has been genuinely silent for `silence_hold`
+    # seconds the GPU stops running empty inference blocks, and the wake path
+    # rebuilds a blank context instead of splicing onto stale hidden state.
+    "silence_skip": True,
+    "silence_threshold": -55.0,
+    "silence_hold": 1.5,
 }
 
 # Parameters that feed the buffers allocated in _rebuild_buffers/start_stream.
@@ -131,6 +137,9 @@ HOT_KEYS = {
     "I_noise_reduce",
     "O_noise_reduce",
     "function",
+    "silence_skip",
+    "silence_threshold",
+    "silence_hold",
 }
 
 RANGES = {
@@ -142,6 +151,8 @@ RANGES = {
     "block_time": (0.02, 1.5),
     "crossfade_length": (0.01, 0.15),
     "extra_time": (0.05, 5.0),
+    "silence_threshold": (-90.0, -20.0),
+    "silence_hold": (0.2, 10.0),
 }
 
 
@@ -201,6 +212,30 @@ def _dbfs(samples: np.ndarray) -> float:
     if not math.isfinite(mean_square) or mean_square <= 1e-12:
         return -120.0
     return 10.0 * math.log10(mean_square)
+
+
+def _max_frame_dbfs(samples: np.ndarray, frame_size: int) -> float:
+    """Peak short-frame RMS in dBFS, one frame per zc (10 ms).
+
+    The block RMS is the wrong statistic for an idle gate: a 400 ms block whose
+    last 10 ms carries a consonant onset averages out to far below the
+    threshold and the syllable would be swallowed.  Peaking over 10 ms frames
+    keeps the attack, which is what the wake decision needs.
+    """
+    if samples.size == 0:
+        return -120.0
+    step = max(1, int(frame_size))
+    usable = (samples.size // step) * step
+    mean_sq = 0.0
+    if usable > 0:
+        frames = samples[:usable].reshape(-1, step)
+        mean_sq = float(np.mean(np.square(frames, dtype=np.float64), axis=1).max())
+    if usable < samples.size:
+        tail = samples[usable:]
+        mean_sq = max(mean_sq, float(np.mean(np.square(tail, dtype=np.float64))))
+    if not math.isfinite(mean_sq) or mean_sq <= 1e-12:
+        return -120.0
+    return 10.0 * math.log10(mean_sq)
 
 
 def rms_envelope_gpu(wav: torch.Tensor, frame_length: int, hop_length: int) -> torch.Tensor:
@@ -360,6 +395,10 @@ class RealtimeEngine:
             "output_underruns": 0,
             "io_block_frame": 0,
             "input_overruns": 0,
+            "inference_sleeping": False,
+            "sleep_skipped_blocks": 0,
+            "sleep_wake_count": 0,
+            "input_peak_db": -120.0,
         }
 
         # PortAudio callbacks and the inference thread meet at these two rings
@@ -374,6 +413,15 @@ class RealtimeEngine:
         self._input_overruns = 0
         self._worker_stop = threading.Event()
         self._worker: Optional[threading.Thread] = None
+
+        # Idle gate.  `_silent_frames` counts frames already flushed through a
+        # real inference pass, so the switch to sleep can never truncate the
+        # tail of the block that preceded it.  `_sleep_preroll` keeps the last
+        # crossfade+search window of input while asleep so the wake block joins
+        # the blank context on a 90 ms ramp instead of a hard edge.
+        self._sleeping = False
+        self._silent_frames = 0
+        self._sleep_preroll: Optional[np.ndarray] = None
 
         # Buffers reused by the callback; reallocated when the stream restarts.
         self.input_wav: Optional[torch.Tensor] = None
@@ -623,6 +671,27 @@ class RealtimeEngine:
         self._output_underruns = 0
         self._frames_out_total = 0
         self._input_overruns = 0
+        self._sleeping = False
+        self._silent_frames = 0
+        self._sleep_preroll = np.zeros(
+            state.crossfade_frame + state.sola_search_frame, dtype=np.float32
+        )
+
+    def _append_sleep_preroll(self, mono: np.ndarray) -> None:
+        """Shift the last preroll_len input frames right and append `mono`.
+
+        Runs while the engine sleeps, i.e. deliberately without touching a
+        single torch tensor, so an idle stream costs one memset per block.
+        """
+        preroll = self._sleep_preroll
+        if preroll is None or preroll.size == 0:
+            return
+        take = min(mono.shape[0], preroll.size)
+        if take <= 0:
+            return
+        if take < preroll.size:
+            preroll[:-take] = preroll[take:]
+        preroll[-take:] = mono[-take:]
 
     # ------------------------------------------------------------------ start / stop
     def start(self, overrides: Optional[Dict[str, Any]] = None) -> None:
@@ -733,6 +802,10 @@ class RealtimeEngine:
             output_underruns=0,
             io_block_frame=self.state.io_block_frame,
             input_overruns=0,
+            inference_sleeping=False,
+            sleep_skipped_blocks=0,
+            sleep_wake_count=0,
+            input_peak_db=-120.0,
         )
 
     def _prewarm(self) -> None:
@@ -818,7 +891,7 @@ class RealtimeEngine:
             number = float(value)
             low, high = RANGES[key]
             return max(low, min(high, number))
-        if key in ("sg_wasapi_exclusive", "I_noise_reduce", "O_noise_reduce"):
+        if key in ("sg_wasapi_exclusive", "I_noise_reduce", "O_noise_reduce", "silence_skip"):
             return bool(value)
         if key == "f0method":
             if value not in F0_METHODS:
@@ -972,6 +1045,52 @@ class RealtimeEngine:
                 self.metrics["output_underruns"] = self._output_underruns
                 self.metrics["input_overruns"] = self._input_overruns
 
+    def _sleep_metrics(self, peak_frame_db: float, in_rms_db: float, out_db: float) -> None:
+        """Per-block bookkeeping shared by the sleeping and shutdown paths."""
+        self.metrics["infer_time_ms"] = 0
+        self.metrics["sola_offset"] = 0
+        self.metrics["callback_count"] = int(self.metrics["callback_count"]) + 1
+        self.metrics["last_callback_ts"] = time.time()
+        self.metrics["input_rms_db"] = round(in_rms_db, 1)
+        self.metrics["input_peak_db"] = round(peak_frame_db, 1)
+        self.metrics["output_rms_db"] = round(out_db, 1)
+        self.metrics["inference_sleeping"] = True
+        self.metrics["sleep_skipped_blocks"] = int(self.metrics["sleep_skipped_blocks"]) + 1
+
+    def _sleep_output(self, peak_frame_db: float, in_rms_db: float) -> np.ndarray:
+        """Emit one block of true silence without touching the GPU."""
+        state = self.state
+        out = np.zeros((state.block_frame, state.channels), dtype=np.float32)
+        self._sleep_metrics(peak_frame_db, in_rms_db, -120.0)
+        return out
+
+    def _enter_sleep(
+        self, indata: np.ndarray, peak_frame_db: float, in_rms_db: float
+    ) -> np.ndarray:
+        """Active -> idle: fade the pending SOLA tail out, then stop queueing work.
+
+        `sola_buffer` holds the last crossfade window the previous block left
+        behind.  Playing it through `fade_out_window` makes the transition
+        C1-continuous instead of cutting the tail mid-cycle, which is the
+        difference between a soft decay and a click on the VBAN stream.
+        """
+        state = self.state
+        out = np.zeros((state.block_frame, state.channels), dtype=np.float32)
+        if self.sola_buffer is not None and self.fade_out_window is not None:
+            tail = (self.sola_buffer * self.fade_out_window).detach().cpu().numpy()
+            np.nan_to_num(tail, copy=False, nan=0.0, posinf=1.0, neginf=-1.0)
+            n = min(tail.shape[0], state.block_frame)
+            if n > 0:
+                out[:n, :] = tail[:n, None]
+            self.sola_buffer.zero_()
+        if self._sleep_preroll is not None:
+            self._sleep_preroll.fill(0.0)
+        self._append_sleep_preroll(indata)
+        self._sleeping = True
+        self._silent_frames = 0
+        self._sleep_metrics(peak_frame_db, in_rms_db, _dbfs(out))
+        return out
+
     def _process_block(self, indata: np.ndarray) -> np.ndarray:
         """Run the full realtime pipeline on one block_time slice."""
         start_time = time.perf_counter()
@@ -1016,30 +1135,127 @@ class RealtimeEngine:
                         indata[i * zc : (i + 1) * zc] = 0
                 indata = indata[zc // 2 :]
 
-            self.input_wav[: -state.block_frame] = self.input_wav[state.block_frame :].clone()
+            # ------------------------------------------------------ idle gate
+            # The decision uses the peak 10 ms frame level, not the block RMS:
+            # a 400 ms block holding one syllable onset averages far below the
+            # threshold, and gating on it would swallow the attack.
+            peak_frame_db = _max_frame_dbfs(indata, zc)
+            in_rms_db = _dbfs(indata)
+            skip_enabled = (
+                bool(params.get("silence_skip", True))
+                and params["function"] == "vc"
+                # The profiler samples every block; sleeping would starve it.
+                and not profiling
+            )
+            silent_block = skip_enabled and peak_frame_db < float(
+                params.get("silence_threshold", -55.0)
+            )
+            woke_from_sleep = False
+            if silent_block:
+                if self._sleeping:
+                    self._append_sleep_preroll(indata)
+                    return self._sleep_output(peak_frame_db, in_rms_db)
+                # Everything the last real block produced must reach the output
+                # before inference stops: the SOLA window plus the search frame
+                # are still in flight, and the input denoiser holds another
+                # crossfade of its own.  `_silent_frames` only counts frames
+                # already flushed through a full pass, so a block_time longer
+                # than silence_hold cannot cut the preceding tail short.
+                nr_extra = state.sola_buffer_frame if params["I_noise_reduce"] else 0
+                min_drain = (
+                    state.crossfade_frame
+                    + state.sola_search_frame
+                    + state.sola_buffer_frame
+                    + nr_extra
+                )
+                hold_frames = max(
+                    min_drain,
+                    int(round(float(params.get("silence_hold", 1.5)) * state.samplerate)),
+                )
+                if self._out_primed and self._silent_frames >= hold_frames:
+                    return self._enter_sleep(indata, peak_frame_db, in_rms_db)
+                self._silent_frames += state.block_frame
+            else:
+                self._silent_frames = 0
+                if self._sleeping:
+                    self._sleeping = False
+                    woke_from_sleep = True
+                    self.metrics["sleep_wake_count"] = (
+                        int(self.metrics["sleep_wake_count"]) + 1
+                    )
+
+            if woke_from_sleep:
+                # The transformer context *is* input_wav: every block is attended
+                # to through this ring.  Splicing new audio onto state that was
+                # frozen before the pause would condition on an arbitrary point
+                # of a different sentence, so the context is rebuilt as true
+                # silence and the new block joins it across the preroll ramp.
+                self.input_wav.zero_()
+                if self.input_wav_denoise is not None:
+                    self.input_wav_denoise.zero_()
+                self.input_wav_res.zero_()
+                self.sola_buffer.zero_()
+                if self.nr_buffer is not None:
+                    self.nr_buffer.zero_()
+                self.output_buffer.zero_()
+                if rvc is not None:
+                    # get_f0_post maps unvoiced frames to coarse 1 / continuous 0,
+                    # so the pitch cache carries that same "silence" code.
+                    rvc.cache_pitch.fill_(1)
+                    rvc.cache_pitchf.zero_()
+                preroll = self._sleep_preroll
+                if preroll is not None and preroll.size:
+                    n = min(preroll.size, self.input_wav.shape[0] - indata.shape[0])
+                    if n > 0:
+                        ramp = torch.from_numpy(preroll[-n:].copy()).to(self.config.device)
+                        self.input_wav[-indata.shape[0] - n : -indata.shape[0]] = ramp
+                        if self.input_wav_denoise is not None:
+                            self.input_wav_denoise[-indata.shape[0] - n : -indata.shape[0]] = ramp
+                    preroll.fill(0.0)
+            else:
+                self.input_wav[: -state.block_frame] = self.input_wav[state.block_frame :].clone()
             self.input_wav[-indata.shape[0] :] = torch.from_numpy(indata).to(self.config.device)
-            self.input_wav_res[: -state.block_frame_16k] = self.input_wav_res[
-                state.block_frame_16k :
-            ].clone()
+            if not woke_from_sleep:
+                self.input_wav_res[: -state.block_frame_16k] = self.input_wav_res[
+                    state.block_frame_16k :
+                ].clone()
             mark("capture_ms")
 
             if params["I_noise_reduce"]:
-                self.input_wav_denoise[: -state.block_frame] = self.input_wav_denoise[
-                    state.block_frame :
-                ].clone()
+                if not woke_from_sleep:
+                    self.input_wav_denoise[: -state.block_frame] = self.input_wav_denoise[
+                        state.block_frame :
+                    ].clone()
                 input_wav = self.input_wav[-state.sola_buffer_frame - state.block_frame :]
                 input_wav = self.tg(input_wav.unsqueeze(0), self.input_wav.unsqueeze(0)).squeeze(0)
                 input_wav[: state.sola_buffer_frame] *= self.fade_in_window
                 input_wav[: state.sola_buffer_frame] += self.nr_buffer * self.fade_out_window
                 self.input_wav_denoise[-state.block_frame :] = input_wav[: state.block_frame]
                 self.nr_buffer[:] = input_wav[state.block_frame :]
-                resample_input = self.input_wav_denoise[-state.block_frame - 2 * zc :]
-                self.input_wav_res[-state.block_frame_16k - 160 :] = run_cuda_graph(
-                    self.resampler,
-                    "realtime-input-resample",
-                    lambda audio: self.resampler(audio),
-                    resample_input,
-                )[160:]
+                if woke_from_sleep:
+                    # Resample the whole crossfade window as well, not just the
+                    # block, so the model sees the ramp rather than a step.
+                    tail_len = state.crossfade_frame + state.sola_search_frame + state.block_frame
+                    tail_zc = tail_len // zc
+                    with torch.no_grad():
+                        self.input_wav_res[-160 * (tail_zc + 1) :] = self.resampler(
+                            self.input_wav_denoise[-(tail_len + 2 * zc) :]
+                        )[160:]
+                else:
+                    resample_input = self.input_wav_denoise[-state.block_frame - 2 * zc :]
+                    self.input_wav_res[-state.block_frame_16k - 160 :] = run_cuda_graph(
+                        self.resampler,
+                        "realtime-input-resample",
+                        lambda audio: self.resampler(audio),
+                        resample_input,
+                    )[160:]
+            elif woke_from_sleep:
+                tail_len = state.crossfade_frame + state.sola_search_frame + state.block_frame
+                tail_zc = tail_len // zc
+                with torch.no_grad():
+                    self.input_wav_res[-160 * (tail_zc + 1) :] = self.resampler(
+                        self.input_wav[-(tail_len + 2 * zc) :]
+                    )[160:]
             else:
                 resample_input = self.input_wav[-indata.shape[0] - 2 * zc :]
                 self.input_wav_res[-160 * (indata.shape[0] // zc + 1) :] = run_cuda_graph(
@@ -1115,6 +1331,8 @@ class RealtimeEngine:
                 .numpy()
             )
             mark("sola_out_ms")
+            self.metrics["inference_sleeping"] = False
+            self.metrics["input_peak_db"] = round(peak_frame_db, 1)
             if profiling:
                 profile["total_ms"] = round((time.perf_counter() - start_time) * 1000.0, 3)
                 profile.update({k: v for k, v in rvc_timings.items() if k.endswith("_ms")})
@@ -1128,7 +1346,7 @@ class RealtimeEngine:
             self.metrics["sola_offset"] = sola_offset
             self.metrics["callback_count"] = int(self.metrics["callback_count"]) + 1
             self.metrics["last_callback_ts"] = time.time()
-            self.metrics["input_rms_db"] = round(_dbfs(indata), 1)
+            self.metrics["input_rms_db"] = round(in_rms_db, 1)
             self.metrics["output_rms_db"] = round(_dbfs(out), 1)
             return out
         except Exception as exc:
@@ -1279,6 +1497,9 @@ class ParamsPayload(BaseModel):
     I_noise_reduce: Optional[bool] = None
     O_noise_reduce: Optional[bool] = None
     function: Optional[str] = None
+    silence_skip: Optional[bool] = None
+    silence_threshold: Optional[float] = None
+    silence_hold: Optional[float] = None
 
     def updates(self) -> Dict[str, Any]:
         return {key: value for key, value in self.dict().items() if value is not None}

@@ -22,6 +22,9 @@ export interface RealtimeConfig {
   I_noise_reduce: boolean;
   O_noise_reduce: boolean;
   function: FunctionMode;
+  silence_skip: boolean;
+  silence_threshold: number;
+  silence_hold: number;
 }
 
 export interface Metrics {
@@ -40,6 +43,10 @@ export interface Metrics {
   output_underruns?: number;
   input_overruns?: number;
   io_block_frame?: number;
+  inference_sleeping?: boolean;
+  sleep_skipped_blocks?: number;
+  sleep_wake_count?: number;
+  input_peak_db?: number;
 }
 
 /** amdgpu sysfs sample. `unified` marks an APU, where gtt_* carries the real

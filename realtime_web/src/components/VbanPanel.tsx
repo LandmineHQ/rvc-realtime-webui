@@ -5,7 +5,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
-import { SelectField, type SelectOption } from "@/components/fields";
+import { ParamTag, SelectField, type SelectOption } from "@/components/fields";
 import { VbanMonitorView } from "@/components/VbanMonitorView";
 import { api, ApiError } from "@/lib/client";
 import type { ApiState } from "@/hooks/useRealtimeApi";
@@ -48,6 +48,156 @@ const CHANNEL_OPTIONS: SelectOption[] = [
 ];
 
 type FormState = Record<keyof VbanConfig, string>;
+
+/* ------------------------------------------------------------------ *
+ * Net Quality presets
+ *
+ * Voicemeeter's "Net Quality" is the depth of the *receive* jitter buffer
+ * on the VBAN side: 512 / 1024 / 2048 / 4096 / 8192 samples. It is not a
+ * transmit burst period. PipeWire maps it onto `sess.latency.msec`, so the
+ * millisecond value follows the stream sample rate.
+ *
+ * The transmit side is bounded independently: `vban.h` fixes the payload at
+ * VBAN_PROTOCOL_MAX_SIZE = 1464 B and module-vban clamps one packet to
+ * min(256, floor(mtu / stride)) samples, where mtu defaults to 1500. With
+ * 48 kHz stereo S16LE that is always 256 samples / 5.33 ms / 187.5 pps, so
+ * every preset pins the transmit window to the smallest range that still
+ * yields a full 256-sample packet.
+ * ------------------------------------------------------------------ */
+type NetQualityId = "optimal" | "fast" | "medium" | "slow" | "very_slow";
+type NetQualitySelection = NetQualityId | "custom";
+
+const PRESET_SEND_MIN_PTIME = 2;
+const PRESET_SEND_MAX_PTIME = 6;
+const PIPEWIRE_VBAN_MTU = 1500;
+const VBAN_MAX_SAMPLES = 256;
+
+const FORMAT_BYTES: Record<string, number> = { S16LE: 2, S24LE: 3, F32LE: 4 };
+
+interface NetQualityPreset {
+  id: NetQualityId;
+  name: string;
+  zhLabel: string;
+  samples: number;
+  scenario: string;
+  recommended?: boolean;
+}
+
+const NET_QUALITY_PRESETS: NetQualityPreset[] = [
+  {
+    id: "optimal",
+    name: "Optimal",
+    zhLabel: "极速",
+    samples: 512,
+    scenario: "万兆有线直连，追求最低往返延迟",
+  },
+  {
+    id: "fast",
+    name: "Fast",
+    zhLabel: "快速",
+    samples: 1024,
+    scenario: "千兆有线局域网，日常首选",
+    recommended: true,
+  },
+  {
+    id: "medium",
+    name: "Medium",
+    zhLabel: "均衡",
+    samples: 2048,
+    scenario: "混合交换机或轻度无线抖动",
+  },
+  {
+    id: "slow",
+    name: "Slow",
+    zhLabel: "稳定",
+    samples: 4096,
+    scenario: "Wi-Fi 拥塞或长路径路由",
+  },
+  {
+    id: "very_slow",
+    name: "Very Slow",
+    zhLabel: "最高容错",
+    samples: 8192,
+    scenario: "严重抖动，牺牲延迟换稳定",
+  },
+];
+
+/** 512 samples @48 kHz = 10.67 ms；后端校验域为 5–200 ms。 */
+function presetRecvMs(samples: number, sampleRate: number): number {
+  const rate = sampleRate > 0 ? sampleRate : 48000;
+  return Math.min(200, Math.max(5, Math.round((samples * 1000) / rate)));
+}
+
+function detectNetQuality(config: VbanConfig): NetQualitySelection {
+  if (
+    config.send_min_ptime !== PRESET_SEND_MIN_PTIME ||
+    config.send_max_ptime !== PRESET_SEND_MAX_PTIME
+  ) {
+    return "custom";
+  }
+  for (const preset of NET_QUALITY_PRESETS) {
+    if (config.recv_latency_ms === presetRecvMs(preset.samples, config.sample_rate)) {
+      return preset.id;
+    }
+  }
+  return "custom";
+}
+
+interface EffectivePacket {
+  valid: boolean;
+  /** Samples per UDP packet the module will actually emit. */
+  psamples: number;
+  packetMs: number;
+  pps: number;
+  /** Hard ceiling imposed by min(256, floor(mtu / stride)). */
+  capSamples: number;
+  capMs: number;
+  /** The packet is smaller than the ceiling because max-ptime is too short. */
+  shortWindow: boolean;
+  /** max-ptime exceeds the ceiling, so PipeWire will silently clamp it. */
+  overCap: boolean;
+  /** Smallest max-ptime (ms, 0.1 ms resolution) that reaches the ceiling. */
+  requiredMaxPtimeMs: number;
+}
+
+/** Mirrors `setup_stream()` in src/modules/module-vban/stream.c. */
+function computeEffectivePacket(
+  minPtime: number,
+  maxPtime: number,
+  sampleRate: number,
+  channels: number,
+  format: string,
+): EffectivePacket {
+  const rate = sampleRate > 0 ? sampleRate : 48000;
+  const ch = channels > 0 ? channels : 2;
+  const stride = ch * (FORMAT_BYTES[format] ?? 2);
+  const mtuByStride = Math.floor(PIPEWIRE_VBAN_MTU / stride);
+  const capSamples = Math.min(VBAN_MAX_SAMPLES, mtuByStride);
+  const ok = minPtime >= 1 && minPtime <= 50 && maxPtime >= minPtime && maxPtime <= 50;
+
+  const minSamples = Math.floor((minPtime * rate) / 1000);
+  const maxSamples = Math.min(VBAN_MAX_SAMPLES, Math.floor((maxPtime * rate) / 1000));
+  const rawPsamples = Math.min(
+    Math.max(mtuByStride, minSamples > 0 ? minSamples : 1),
+    maxSamples > 0 ? maxSamples : 1,
+  );
+  const psamples = Math.min(capSamples, rawPsamples);
+  const shortWindow = psamples < capSamples;
+  const capMs = (capSamples * 1000) / rate;
+  const overCap = maxPtime > Math.ceil(capMs);
+
+  return {
+    valid: ok,
+    psamples,
+    packetMs: (psamples * 1000) / rate,
+    pps: rate / psamples,
+    capSamples,
+    capMs,
+    shortWindow,
+    overCap,
+    requiredMaxPtimeMs: Math.ceil(capMs * 10) / 10,
+  };
+}
 
 function toForm(config: VbanConfig): FormState {
   return {
@@ -149,16 +299,21 @@ function ServiceRow({ name, state }: { name: string; state: { active: string; en
 
 function Field({
   label,
+  tag,
   hint,
   children,
 }: {
   label: string;
+  tag?: string;
   hint?: string;
   children: ReactNode;
 }) {
   return (
     <div className="space-y-1.5">
-      <Label className="text-xs font-medium text-muted-foreground">{label}</Label>
+      <div className="flex flex-wrap items-center gap-1.5">
+        <Label className="text-xs font-medium text-muted-foreground">{label}</Label>
+        {tag ? <ParamTag name={tag} /> : null}
+      </div>
       {children}
       {hint ? <p className="text-[11px] leading-relaxed text-muted-foreground/70">{hint}</p> : null}
     </div>
@@ -176,6 +331,7 @@ export function VbanPanel({ api: state }: { api: ApiState }) {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
+  const [netQuality, setNetQuality] = useState<NetQualitySelection>("fast");
 
   const load = useCallback(async (options?: { keepDraft?: boolean }) => {
     setLoading(true);
@@ -184,6 +340,7 @@ export function VbanPanel({ api: state }: { api: ApiState }) {
       setSnapshot(next);
       if (!options?.keepDraft) {
         setForm(toForm(next.config));
+        setNetQuality(detectNetQuality(next.config));
         setDirty(false);
       }
       setError(null);
@@ -214,6 +371,72 @@ export function VbanPanel({ api: state }: { api: ApiState }) {
     setForm((current) => (current ? { ...current, [key]: value } : current));
     setDirty(true);
   };
+
+  /** Selecting a preset only writes the three numeric fields, then flags dirty. */
+  const handleSelectNetQuality = (next: NetQualitySelection) => {
+    if (next === "custom") {
+      setNetQuality("custom");
+      return;
+    }
+    const preset = NET_QUALITY_PRESETS.find((item) => item.id === next);
+    if (!preset) return;
+    const rate = Number.parseInt(form?.sample_rate ?? "48000", 10) || 48000;
+    const nextRecv = String(presetRecvMs(preset.samples, rate));
+    const nextMin = String(PRESET_SEND_MIN_PTIME);
+    const nextMax = String(PRESET_SEND_MAX_PTIME);
+    setNetQuality(next);
+    if (!form) return;
+    if (
+      form.recv_latency_ms === nextRecv &&
+      form.send_min_ptime === nextMin &&
+      form.send_max_ptime === nextMax
+    ) {
+      return;
+    }
+    setForm((current) =>
+      current
+        ? {
+            ...current,
+            recv_latency_ms: nextRecv,
+            send_min_ptime: nextMin,
+            send_max_ptime: nextMax,
+          }
+        : current,
+    );
+    setDirty(true);
+  };
+
+  /** The buffer depth is expressed in samples, so the ms value tracks the rate. */
+  const handleSampleRateChange = (next: string) => {
+    const rate = Number.parseInt(next, 10) || 48000;
+    setForm((current) => {
+      if (!current) return current;
+      const updated = { ...current, sample_rate: next };
+      if (netQuality !== "custom") {
+        const preset = NET_QUALITY_PRESETS.find((item) => item.id === netQuality);
+        if (preset) updated.recv_latency_ms = String(presetRecvMs(preset.samples, rate));
+      }
+      return updated;
+    });
+    setDirty(true);
+  };
+
+  const sampleRateNum = Number.parseInt(form?.sample_rate ?? "48000", 10) || 48000;
+  const channelsNum = Number.parseInt(form?.channels ?? "2", 10) || 2;
+  const effective = useMemo(
+    () =>
+      computeEffectivePacket(
+        Number.parseInt(form?.send_min_ptime ?? "0", 10) || 0,
+        Number.parseInt(form?.send_max_ptime ?? "0", 10) || 0,
+        sampleRateNum,
+        channelsNum,
+        form?.format ?? "S16LE",
+      ),
+    [form?.send_min_ptime, form?.send_max_ptime, sampleRateNum, channelsNum, form?.format],
+  );
+  const recvMsNum = Number.parseInt(form?.recv_latency_ms ?? "0", 10) || 0;
+  const recvValid = recvMsNum >= 5 && recvMsNum <= 200;
+
 
   const self = snapshot?.self_info;
   const connections = snapshot?.connections;
@@ -261,6 +484,7 @@ export function VbanPanel({ api: state }: { api: ApiState }) {
   const handleReset = () => {
     if (!config) return;
     setForm(toForm(config));
+    setNetQuality(detectNetQuality(config));
     setDirty(false);
     setNotice("已恢复为当前生效值");
   };
@@ -274,6 +498,7 @@ export function VbanPanel({ api: state }: { api: ApiState }) {
       const result: VbanUpdateResponse = await api.updateVban(toPayload(form));
       setSnapshot(result);
       setForm(toForm(result.config));
+      setNetQuality(detectNetQuality(result.config));
       setDirty(false);
       const parts = ["VBAN 配置已写入并重载 PipeWire"];
       if (result.was_running) {
@@ -300,7 +525,10 @@ export function VbanPanel({ api: state }: { api: ApiState }) {
       setSnapshot((current) =>
         current ? { ...next, config: current.config } : next,
       );
-      if (form && !dirty) setForm(toForm(next.config));
+      if (form && !dirty) {
+        setForm(toForm(next.config));
+        setNetQuality(detectNetQuality(next.config));
+      }
       const issues = next.diagnostics.errors + next.diagnostics.warnings;
       setNotice(
         issues === 0
@@ -599,7 +827,7 @@ export function VbanPanel({ api: state }: { api: ApiState }) {
               value={form?.sample_rate ?? "48000"}
               options={SAMPLE_RATE_OPTIONS}
               disabled={!form || saving}
-              onValueChange={(next) => update("sample_rate", next)}
+              onValueChange={handleSampleRateChange}
               note="须与 Voicemeeter 引擎采样率一致，否则会出现变调或重采样抖动。"
             />
             <SelectField
@@ -620,32 +848,163 @@ export function VbanPanel({ api: state }: { api: ApiState }) {
             note="S16LE 兼容性最好；F32LE 动态范围更大但带宽翻倍。"
           />
 
-          <div className="grid gap-4 sm:grid-cols-3">
-            <Field label="接收缓冲 (ms)" hint="5–200。Voicemeeter 侧 20–30 ms 通常足够。">
-              <Input
-                value={form?.recv_latency_ms ?? ""}
+          <Separator />
+
+          {/* ------------------------------------- 网络质量：Voicemeeter Net Quality 预设 */}
+          <div className="space-y-3">
+            <div className="space-y-1">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-xs font-medium text-muted-foreground">网络质量预设</span>
+                <ParamTag name="sess.latency.msec" />
+              </div>
+              <p className="text-[11px] leading-relaxed text-muted-foreground/70">
+                与 Voicemeeter 的 Net Quality 五档一一对应：档位决定接收端抖动缓冲的采样数（512 / 1024 / 2048 / 4096 / 8192），
+                换算为毫秒后写入 <span className="font-mono">sess.latency.msec</span>。发送侧受单包上限（≤ 256 samples，且受 MTU 约束）
+                限制，预设统一固定发送窗口为 2–6 ms，故五档仅切换接收缓冲。
+              </p>
+            </div>
+
+            <div className="grid gap-2 sm:grid-cols-3">
+              {NET_QUALITY_PRESETS.map((preset) => {
+                const active = netQuality === preset.id;
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    disabled={!form || saving}
+                    onClick={() => handleSelectNetQuality(preset.id)}
+                    className={cn(
+                      "rounded-lg border px-3 py-2 text-left transition-colors disabled:opacity-50",
+                      active
+                        ? "border-primary bg-primary/5"
+                        : "border-border/60 hover:border-border hover:bg-secondary/40",
+                    )}
+                  >
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-xs font-medium">{preset.name}</span>
+                      <span className="text-[10px] text-muted-foreground">{preset.zhLabel}</span>
+                      {preset.recommended ? (
+                        <Badge variant="secondary" className="ml-auto px-1 py-0 text-[9px] leading-tight">
+                          推荐
+                        </Badge>
+                      ) : null}
+                    </div>
+                    <div className="mt-0.5 font-mono text-[10px] tabular-nums text-muted-foreground/80">
+                      {presetRecvMs(preset.samples, sampleRateNum)} ms · {preset.samples} smp
+                    </div>
+                    <div className="mt-1 text-[10px] leading-snug text-muted-foreground/60">
+                      {preset.scenario}
+                    </div>
+                  </button>
+                );
+              })}
+              <button
+                type="button"
                 disabled={!form || saving}
-                inputMode="numeric"
-                onChange={(event) => update("recv_latency_ms", event.target.value)}
-              />
-            </Field>
-            <Field label="最小封包间隔 (ms)" hint="1–50。">
-              <Input
-                value={form?.send_min_ptime ?? ""}
-                disabled={!form || saving}
-                inputMode="numeric"
-                onChange={(event) => update("send_min_ptime", event.target.value)}
-              />
-            </Field>
-            <Field label="最大封包间隔 (ms)" hint="1–50，且不小于最小值。">
-              <Input
-                value={form?.send_max_ptime ?? ""}
-                disabled={!form || saving}
-                inputMode="numeric"
-                onChange={(event) => update("send_max_ptime", event.target.value)}
-              />
-            </Field>
+                onClick={() => handleSelectNetQuality("custom")}
+                className={cn(
+                  "rounded-lg border px-3 py-2 text-left transition-colors disabled:opacity-50",
+                  netQuality === "custom"
+                    ? "border-primary bg-primary/5"
+                    : "border-border/60 hover:border-border hover:bg-secondary/40",
+                )}
+              >
+                <div className="flex items-center gap-1.5">
+                  <span className="text-xs font-medium">自定义</span>
+                  <span className="text-[10px] text-muted-foreground">Custom</span>
+                </div>
+                <div className="mt-0.5 font-mono text-[10px] tabular-nums text-muted-foreground/80">
+                  逐项填写
+                </div>
+                <div className="mt-1 text-[10px] leading-snug text-muted-foreground/60">
+                  展开 3 项高级数值参数
+                </div>
+              </button>
+            </div>
+
+            <div className="rounded-lg border border-border/60 bg-secondary/35 px-3 py-2 text-[11px] leading-relaxed">
+              {recvValid && effective.valid ? (
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono tabular-nums text-muted-foreground">
+                  <span>
+                    接收缓冲 <span className="text-foreground">{recvMsNum} ms</span>
+                    {" "}≈ {Math.round((recvMsNum * sampleRateNum) / 1000)} smp
+                  </span>
+                  <span className="text-muted-foreground/40">|</span>
+                  <span>
+                    单包 <span className="text-foreground">{effective.psamples} smp</span>
+                    {" · "}
+                    {effective.packetMs.toFixed(2)} ms · {effective.pps.toFixed(1)} pps
+                  </span>
+                  <span className="text-muted-foreground/40">|</span>
+                  <span>
+                    配置窗口 {form?.send_min_ptime ?? "—"}–{form?.send_max_ptime ?? "—"} ms
+                  </span>
+                </div>
+              ) : (
+                <span className="text-muted-foreground/70">
+                  请输入有效的缓冲与封包数值（接收缓冲 5–200 ms，封包间隔 1–50 ms）。
+                </span>
+              )}
+              {recvValid && effective.valid && effective.shortWindow ? (
+                <div className="mt-1 text-amber-600 dark:text-amber-400">
+                  最大封包间隔偏短：单包仅 {effective.psamples} smp（{effective.packetMs.toFixed(2)} ms），
+                  需 ≥ {effective.requiredMaxPtimeMs} ms 才能达到 {effective.capSamples} smp 上限，此时包速率会升高。
+                </div>
+              ) : null}
+              {recvValid && effective.valid && !effective.shortWindow && effective.overCap && netQuality === "custom" ? (
+                <div className="mt-1 text-amber-600 dark:text-amber-400">
+                  当前最大封包间隔超出单包上限：PipeWire 仍会将单包钳制在 {effective.capSamples} smp
+                  （{effective.capMs.toFixed(2)} ms），调大该值不会延长发包间隔。
+                </div>
+              ) : null}
+              {recvValid && effective.valid ? (
+                <div className="mt-1 text-muted-foreground/60">
+                  实际上限 min(256 smp, ⌊1500 B ÷ {channelsNum * (FORMAT_BYTES[form?.format ?? "S16LE"] ?? 2)} B⌋) = {effective.capSamples} smp。
+                </div>
+              ) : null}
+            </div>
           </div>
+
+          {netQuality === "custom" ? (
+            <div className="grid gap-4 sm:grid-cols-3">
+              <Field
+                label="接收缓冲 (ms)"
+                tag="sess.latency.msec"
+                hint="5–200。对应 Voicemeeter 接收端 Net Quality，有线局域网 20–45 ms 通常足够。"
+              >
+                <Input
+                  value={form?.recv_latency_ms ?? ""}
+                  disabled={!form || saving}
+                  inputMode="numeric"
+                  onChange={(event) => update("recv_latency_ms", event.target.value)}
+                />
+              </Field>
+              <Field
+                label="最小封包间隔 (ms)"
+                tag="sess.min-ptime"
+                hint="1–50。常规设为 2 ms。"
+              >
+                <Input
+                  value={form?.send_min_ptime ?? ""}
+                  disabled={!form || saving}
+                  inputMode="numeric"
+                  onChange={(event) => update("send_min_ptime", event.target.value)}
+                />
+              </Field>
+              <Field
+                label="最大封包间隔 (ms)"
+                tag="sess.max-ptime"
+                hint="1–50，且不小于最小值。高于单包上限（如 48 kHz 2ch S16LE 的 5.33 ms）时将被 PipeWire 钳制为满包。"
+              >
+                <Input
+                  value={form?.send_max_ptime ?? ""}
+                  disabled={!form || saving}
+                  inputMode="numeric"
+                  onChange={(event) => update("send_max_ptime", event.target.value)}
+                />
+              </Field>
+            </div>
+          ) : null}
 
           <div className="flex flex-wrap items-center gap-2">
             <Button disabled={!form || !dirty || saving} onClick={() => void handleSave()}>

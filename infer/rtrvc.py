@@ -258,7 +258,13 @@ class RVC:
         f0method,
         timings: Optional[Dict[str, Any]] = None,
     ) :
-        report_status = self.infer_count < 3 or self.infer_count % 100 == 0
+        # printt() runs inside the PortAudio callback: it takes the GIL and does
+        # a synchronous flush, so a slow write can push the callback past its
+        # buffer deadline and drop audio.  Diagnostics stay off unless
+        # RVC_INFER_LOG=1 is exported for a benchmarking session.
+        report_status = os.environ.get("RVC_INFER_LOG", "0") == "1" and (
+            self.infer_count < 3 or self.infer_count % 100 == 0
+        )
         self.infer_count += 1
         # timings is only passed by the profiler: it turns every stage boundary
         # into a device-wide barrier so the numbers are real GPU time instead of

@@ -2,7 +2,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Separator } from "@/components/ui/separator";
-import { SliderField } from "@/components/fields";
+import { ParamTag, SliderField } from "@/components/fields";
 import type { ApiState } from "@/hooks/useRealtimeApi";
 import { useHotParams } from "@/hooks/useHotParams";
 import type { F0Method, FunctionMode } from "@/lib/types";
@@ -34,7 +34,10 @@ export function VoicePanel({ api }: { api: ApiState }) {
     <div className="space-y-5">
       <Card>
         <CardHeader>
-          <CardTitle>工作模式</CardTitle>
+          <CardTitle className="flex flex-wrap items-center gap-2">
+            工作模式
+            <ParamTag name="function" />
+          </CardTitle>
           <CardDescription>
             变声模式下音频经模型推理；监听模式跳过推理，把输入直接送到输出，用于对照检查链路与增益。
           </CardDescription>
@@ -82,6 +85,7 @@ export function VoicePanel({ api }: { api: ApiState }) {
         <CardContent className="space-y-4">
           <SliderField
             label="音调设置"
+            tag="pitch"
             value={pitch}
             min={-16}
             max={16}
@@ -92,6 +96,7 @@ export function VoicePanel({ api }: { api: ApiState }) {
           />
           <SliderField
             label="性别因子 / 声线粗细"
+            tag="formant"
             value={formant}
             min={-2}
             max={2}
@@ -101,7 +106,8 @@ export function VoicePanel({ api }: { api: ApiState }) {
             onChange={(value) => set("formant", value)}
           />
           <SliderField
-            label="Index Rate"
+            label="索引率"
+            tag="index_rate"
             value={indexRate}
             min={0}
             max={1}
@@ -117,6 +123,7 @@ export function VoicePanel({ api }: { api: ApiState }) {
           />
           <SliderField
             label="响度因子"
+            tag="rms_mix_rate"
             value={rmsMixRate}
             min={0}
             max={1}
@@ -129,7 +136,10 @@ export function VoicePanel({ api }: { api: ApiState }) {
           <Separator />
 
           <div className="space-y-2">
-            <Label className="text-xs font-medium text-muted-foreground">音高算法</Label>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Label className="text-xs font-medium text-muted-foreground">音高算法</Label>
+              <ParamTag name="f0method" />
+            </div>
             <RadioGroup
               className="grid gap-2 sm:grid-cols-3"
               value={f0method}

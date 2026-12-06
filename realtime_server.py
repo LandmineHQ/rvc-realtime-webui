@@ -1268,6 +1268,12 @@ def main() -> None:
         host=CLI.host,
         port=CLI.port,
         log_level="info",
+        # Every request is synchronously written to the journal by the stdlib
+        # StreamHandler installed by uvicorn.  The dashboard polls /api/status
+        # every 1.5 s, which alone produced 2122 of the 5858 lines in the last
+        # realtime.log and kept the event loop contending for the GIL with the
+        # PortAudio callback.  Access logging stays off unless RVC_ACCESS_LOG=1.
+        access_log=os.environ.get("RVC_ACCESS_LOG", "0") == "1",
         timeout_graceful_shutdown=3,
     )
     BoundedServer(config).run()

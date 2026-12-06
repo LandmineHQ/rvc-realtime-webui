@@ -27,6 +27,7 @@ export function PerformancePanel({ api }: { api: ApiState }) {
         <CardContent className="space-y-4">
           <LocalSliderField
             label="采样长度"
+            tag="block_time"
             value={config?.block_time ?? 0.28}
             min={0.02}
             max={1.5}
@@ -37,6 +38,7 @@ export function PerformancePanel({ api }: { api: ApiState }) {
           />
           <LocalSliderField
             label="淡入淡出长度"
+            tag="crossfade_length"
             value={config?.crossfade_length ?? 0.08}
             min={0.01}
             max={0.15}
@@ -47,6 +49,7 @@ export function PerformancePanel({ api }: { api: ApiState }) {
           />
           <LocalSliderField
             label="额外推理时长"
+            tag="extra_time"
             value={config?.extra_time ?? 2.0}
             min={0.05}
             max={5}

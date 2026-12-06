@@ -11,8 +11,23 @@ import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
 
+/**
+ * The raw config key, shown next to the Chinese label so the panel maps onto
+ * the JSON payload one to one. `normal-case` and `tracking-normal` are load
+ * bearing: inside `CardTitle` the surrounding `uppercase tracking-wider` would
+ * otherwise mangle keys such as `rms_mix_rate`.
+ */
+export function ParamTag({ name }: { name: string }) {
+  return (
+    <code className="rounded border border-border/60 bg-secondary/80 px-1.5 py-0.5 font-mono text-[10px] font-normal normal-case leading-none tracking-normal text-muted-foreground">
+      {name}
+    </code>
+  );
+}
+
 export interface SliderFieldProps {
   label: string;
+  tag?: string;
   value: number;
   min: number;
   max: number;
@@ -26,6 +41,7 @@ export interface SliderFieldProps {
 
 export function SliderField({
   label,
+  tag,
   value,
   min,
   max,
@@ -40,8 +56,11 @@ export function SliderField({
   return (
     <div className="space-y-2">
       <div className="flex items-baseline justify-between gap-3">
-        <Label className="text-xs font-medium text-muted-foreground">{label}</Label>
-        <span className="font-mono text-sm tabular-nums text-foreground">{display}</span>
+        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+          <Label className="text-xs font-medium text-muted-foreground">{label}</Label>
+          {tag ? <ParamTag name={tag} /> : null}
+        </div>
+        <span className="shrink-0 font-mono text-sm tabular-nums text-foreground">{display}</span>
       </div>
       <Slider
         value={[value]}

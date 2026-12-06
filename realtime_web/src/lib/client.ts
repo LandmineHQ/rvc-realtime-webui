@@ -5,6 +5,7 @@ import type {
   RealtimeConfig,
   StatusResponse,
   VbanConfig,
+  VbanMonitorResponse,
   VbanResponse,
   VbanUpdateResponse,
 } from "./types";
@@ -82,4 +83,10 @@ export const api = {
     }),
 
   diagnoseVban: () => request<VbanResponse>("/vban/diagnose", { method: "POST" }),
+
+  vbanMonitor: (windowSec = 60) =>
+    request<VbanMonitorResponse>(`/vban/monitor?window=${windowSec}`),
+
+  resetVbanMonitor: () =>
+    request<VbanMonitorResponse>("/vban/monitor/reset", { method: "POST" }),
 };

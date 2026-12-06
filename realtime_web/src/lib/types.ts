@@ -35,6 +35,96 @@ export interface Metrics {
   device: string;
   is_half: boolean;
   gpu_name: string;
+  input_rms_db?: number;
+  output_rms_db?: number;
+  output_underruns?: number;
+  input_overruns?: number;
+  io_block_frame?: number;
+}
+
+/** amdgpu sysfs sample. `unified` marks an APU, where gtt_* carries the real
+ * allocation while vram_* only holds the carve-out. */
+export interface GpuStats {
+  available: boolean;
+  card: string;
+  driver: string;
+  pci_id: string;
+  util_pct: number | null;
+  vram_used_mb: number | null;
+  vram_total_mb: number | null;
+  gtt_used_mb: number | null;
+  gtt_total_mb: number | null;
+  unified: boolean;
+  mem_used_mb: number | null;
+  mem_total_mb: number | null;
+  mem_pct: number | null;
+  sclk_mhz: number | null;
+}
+
+export type VbanTrafficLight = "green" | "red" | "idle";
+
+export interface VbanHealthSummary {
+  window: number;
+  samples: number;
+  top1_ms: number | null;
+  avg_ms: number | null;
+  bottom1_ms: number | null;
+  min_ms: number | null;
+  max_ms: number | null;
+  jitter_ms: number | null;
+  current_rtt_ms: number | null;
+  loss_pct: number;
+  lost_count: number;
+  uptime_pct: number;
+  audio_drops: number;
+  udp_drops: number;
+  vban_tx_pps: number;
+  avg_vban_tx_pps: number;
+  avg_udp_tx_pps: number;
+  avg_udp_rx_pps: number;
+  threshold_ms: number;
+  traffic_light: VbanTrafficLight;
+  unstable_reason: string;
+  running: boolean;
+  interval_ms: number;
+  target_ip: string;
+  probe_error: string | null;
+  tick_error: string | null;
+}
+
+export interface VbanHeartbeatPoint {
+  t: number;
+  rtt_ms: number | null;
+  lost: boolean;
+  jitter_ms: number | null;
+  vban_tx_pps: number;
+  udp_tx_pps: number;
+  udp_rx_pps: number;
+  udp_drops: number;
+  audio_drops: number;
+  running: boolean;
+  status: "up" | "down";
+  reason: string;
+}
+
+export interface VbanMonitorEvent {
+  t: number;
+  status: "up" | "down";
+  text: string;
+}
+
+export interface VbanMonitorResponse {
+  config: VbanConfig;
+  threshold_ms: number;
+  summary: VbanHealthSummary;
+  points: VbanHeartbeatPoint[];
+  events: VbanMonitorEvent[];
+  probe_error: string | null;
+  tick_error: string | null;
+  interval_ms: number;
+  sampled_at: number;
+  started_at: number;
+  window: number;
 }
 
 export interface VbanInfo {
@@ -54,6 +144,8 @@ export interface StatusResponse {
   metrics: Metrics;
   vban: VbanInfo;
   hostapis: string[];
+  gpu?: GpuStats;
+  vban_health?: VbanHealthSummary;
 }
 
 export interface ModelsResponse {

@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
 import { SelectField, type SelectOption } from "@/components/fields";
+import { VbanMonitorView } from "@/components/VbanMonitorView";
 import { api, ApiError } from "@/lib/client";
 import type { ApiState } from "@/hooks/useRealtimeApi";
 import type {
@@ -123,6 +124,8 @@ const CHECK_TONE: Record<VbanCheckStatus, { icon: typeof CheckCircle2; className
   error: { icon: XCircle, className: "text-destructive" },
 };
 
+type VbanTab = "status" | "config";
+
 function ServiceRow({ name, state }: { name: string; state: { active: string; enabled: string } }) {
   const active = state.active === "active";
   return (
@@ -163,6 +166,7 @@ function Field({
 }
 
 export function VbanPanel({ api: state }: { api: ApiState }) {
+  const [tab, setTab] = useState<VbanTab>("status");
   const [snapshot, setSnapshot] = useState<VbanResponse | null>(null);
   const [form, setForm] = useState<FormState | null>(null);
   const [dirty, setDirty] = useState(false);
@@ -215,6 +219,16 @@ export function VbanPanel({ api: state }: { api: ApiState }) {
   const connections = snapshot?.connections;
   const diagnostics = snapshot?.diagnostics;
   const config = snapshot?.config;
+
+  // The status tab carries a saturated health dot fed by the 1 s sampler.
+  const health = state.status?.vban_health;
+  const healthLight = health?.traffic_light ?? "idle";
+  const healthDot =
+    healthLight === "green"
+      ? "bg-[#00D26A]"
+      : healthLight === "red"
+        ? "bg-[#FF1E38]"
+        : "bg-muted-foreground/40";
 
   const lanAddresses = self?.lan_addresses ?? [];
   const primaryAddress = lanAddresses[0] ?? "";
@@ -302,6 +316,41 @@ export function VbanPanel({ api: state }: { api: ApiState }) {
 
   return (
     <div className="space-y-5">
+      <div className="flex items-center gap-1 border-b border-border/70">
+        <button
+          type="button"
+          onClick={() => setTab("status")}
+          className={cn(
+            "-mb-px flex items-center gap-2 border-b-2 px-3 py-2 text-xs font-medium transition-colors",
+            tab === "status"
+              ? "border-primary text-foreground"
+              : "border-transparent text-muted-foreground hover:text-foreground",
+          )}
+        >
+          <span className={cn("h-2 w-2 rounded-full", healthDot)} />
+          状态监控
+          <span className="font-mono text-[10px] tabular-nums text-muted-foreground/80">
+            {health ? `${health.uptime_pct.toFixed(1)}%` : "—"}
+          </span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setTab("config")}
+          className={cn(
+            "-mb-px border-b-2 px-3 py-2 text-xs font-medium transition-colors",
+            tab === "config"
+              ? "border-primary text-foreground"
+              : "border-transparent text-muted-foreground hover:text-foreground",
+          )}
+        >
+          配置与诊断
+        </button>
+      </div>
+
+      {tab === "status" ? <VbanMonitorView api={state} /> : null}
+
+      {tab === "config" ? (
+        <>
       {error ? (
         <div className="rounded-lg border border-destructive/50 bg-destructive/10 px-3 py-2 text-[11px] leading-relaxed text-destructive whitespace-pre-wrap">
           {error}
@@ -696,6 +745,8 @@ export function VbanPanel({ api: state }: { api: ApiState }) {
           </div>
         </CardContent>
       </Card>
+        </>
+      ) : null}
     </div>
   );
 }

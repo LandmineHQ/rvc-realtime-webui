@@ -68,6 +68,7 @@ from infer import rtrvc as rvc_for_realtime  # noqa: E402
 from tools.cuda_graph import run_cuda_graph  # noqa: E402
 from tools.torchgate import TorchGate  # noqa: E402
 import vban_manager  # noqa: E402
+import telemetry  # noqa: E402
 
 CONFIG_PATH = NOW_DIR / "configs" / "config.json"
 WEIGHTS_DIR = NOW_DIR / "assets" / "weights"
@@ -358,6 +359,7 @@ class RealtimeEngine:
             "output_rms_db": -120.0,
             "output_underruns": 0,
             "io_block_frame": 0,
+            "input_overruns": 0,
         }
 
         # PortAudio callbacks and the inference thread meet at these two rings
@@ -368,6 +370,8 @@ class RealtimeEngine:
         self._out_ring: Optional[_AudioRing] = None
         self._out_primed = False
         self._output_underruns = 0
+        self._frames_out_total = 0
+        self._input_overruns = 0
         self._worker_stop = threading.Event()
         self._worker: Optional[threading.Thread] = None
 
@@ -617,6 +621,8 @@ class RealtimeEngine:
         self._out_ring = _AudioRing(ring_cap, state.channels)
         self._out_primed = False
         self._output_underruns = 0
+        self._frames_out_total = 0
+        self._input_overruns = 0
 
     # ------------------------------------------------------------------ start / stop
     def start(self, overrides: Optional[Dict[str, Any]] = None) -> None:
@@ -726,6 +732,7 @@ class RealtimeEngine:
             output_rms_db=-120.0,
             output_underruns=0,
             io_block_frame=self.state.io_block_frame,
+            input_overruns=0,
         )
 
     def _prewarm(self) -> None:
@@ -892,10 +899,29 @@ class RealtimeEngine:
                 outdata.fill(0)
                 return
             got = out_ring.read_into(outdata)
+            if got > 0:
+                self._frames_out_total += got
             if got < frames:
                 outdata[got:].fill(0)
                 self._output_underruns += 1
             self.metrics["output_underruns"] = self._output_underruns
+
+    def audio_counters(self) -> Dict[str, Any]:
+        """Counters for the out-of-band monitor; never blocks the callback.
+
+        ``frames_out_total`` is what turns into the VBAN packet rate once
+        divided by the 256 frames per packet the vban_session node uses, and
+        ``input_overruns`` counts the frames the worker had to drop because
+        inference fell behind.
+        """
+        with self._io_lock:
+            return {
+                "running": self.running,
+                "samplerate": int(self.state.samplerate),
+                "frames_out_total": self._frames_out_total,
+                "output_underruns": self._output_underruns,
+                "input_overruns": self._input_overruns,
+            }
 
     # ------------------------------------------------------------------ worker
     def _infer_loop(self) -> None:
@@ -920,6 +946,7 @@ class RealtimeEngine:
                 # 960-frame callback, so 480 frames are normal, not backlog.
                 if in_ring.available >= state.block_frame * 2:
                     in_ring.drop(in_ring.available - state.block_frame)
+                    self._input_overruns += 1
                 block_in = in_ring.read(state.block_frame)
             if block_in.shape[0] < state.block_frame:
                 continue
@@ -943,6 +970,7 @@ class RealtimeEngine:
                         out_ring.drop(out_ring.available - (state.block_frame + 2 * state.io_block_frame))
                 out_ring.write(block_out)
                 self.metrics["output_underruns"] = self._output_underruns
+                self.metrics["input_overruns"] = self._input_overruns
 
     def _process_block(self, indata: np.ndarray) -> np.ndarray:
         """Run the full realtime pipeline on one block_time slice."""
@@ -1224,6 +1252,11 @@ class RealtimeEngine:
 
 engine = RealtimeEngine()
 
+# Both samplers are out-of-band: they never touch the PortAudio callback and
+# never print, so an idle dashboard costs the audio thread nothing.
+gpu_sampler = telemetry.GpuSampler()
+vban_monitor = telemetry.VbanMonitor(VBAN_ENV_PATH, engine.audio_counters)
+
 
 # ---------------------------------------------------------------------- schemas
 class ParamsPayload(BaseModel):
@@ -1284,7 +1317,10 @@ app.add_middleware(
 
 @app.get("/api/status")
 def api_status() -> Dict[str, Any]:
-    return engine.status()
+    payload = engine.status()
+    payload["gpu"] = gpu_sampler.sample()
+    payload["vban_health"] = vban_monitor.summary(60)
+    return payload
 
 
 @app.get("/api/models")
@@ -1372,6 +1408,19 @@ def api_vban_diagnose() -> Dict[str, Any]:
     return _vban_snapshot(with_ping=True)
 
 
+@app.get("/api/vban/monitor")
+def api_vban_monitor(window: int = Query(60, ge=10, le=180)) -> Dict[str, Any]:
+    """Heartbeat history for the VBAN status page (one point per second)."""
+    vban_monitor.ensure_started()
+    return vban_monitor.snapshot(window)
+
+
+@app.post("/api/vban/monitor/reset")
+def api_vban_monitor_reset() -> Dict[str, Any]:
+    vban_monitor.reset()
+    return vban_monitor.snapshot(60)
+
+
 @app.put("/api/vban")
 def api_vban_update(payload: VbanPayload) -> Dict[str, Any]:
     updates = {key: value for key, value in payload.dict().items() if value is not None}
@@ -1422,6 +1471,7 @@ def api_vban_update(payload: VbanPayload) -> Dict[str, Any]:
 
     snapshot = _vban_snapshot(with_ping=False)
     snapshot["applied"] = True
+    vban_monitor.notify_config_changed()
     snapshot["systemctl_ok"] = code == 0
     snapshot["systemctl_output"] = output.strip()[-2000:]
     snapshot["was_running"] = was_running
@@ -1471,6 +1521,7 @@ def static_files(path: str) -> Any:
 
 
 def main() -> None:
+    vban_monitor.start()
     if CLI.autostart_vc:
         try:
             engine.start()

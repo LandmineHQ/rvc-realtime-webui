@@ -44,7 +44,7 @@
 | VBAN | 状态监控与配置诊断两个页签，含发包速率、丢包与路由日志 |
 | 降噪 | 噪声门阈值与输入、输出双向降噪的串联顺序 |
 | 常规 | 输出模式、变调、共振峰、检索比率、混音比率、音高提取方法 |
-| 性能 | 块长、交叉淡化长度、上下文长度与推理预算 |
+| 性能 | 块长、交叉淡化长度、上下文长度、推理预算与静音休眠 |
 
 ## 快速开始
 
@@ -79,8 +79,8 @@ Windows 用户需自行准备 FFmpeg，把 `ffmpeg.exe` 与 `ffprobe.exe` 放入
 ### 1. 获取仓库并创建环境
 
 ```bash
-git clone <repository-url>
-cd Retrieval-based-Voice-Conversion-WebUI
+git clone https://github.com/LandmineHQ/rvc-realtime-webui.git
+cd rvc-realtime-webui
 uv venv --python 3.12
 ```
 
@@ -165,6 +165,32 @@ uv run hf download lj1995/VoiceConversionWebUI rmvpe.onnx --revision main \
 
 用户音色放入 `assets/weights/`，检索索引放入 `assets/indices/`，两者同名即可自动配对。
 
+#### 默认演示音色（`.pth` / `.index`）
+
+原始 RVC 分发包自带的 5 个官方演示音色，连同配套检索索引，集中收录在 [licyk/rvc-model](https://huggingface.co/licyk/rvc-model/tree/main) 的 `voices/<name>/` 目录下，内容与官方 `RVC*.7z` 整合包完全一致（见该仓库的 [README](https://huggingface.co/licyk/rvc-model/blob/main/README.md)）。
+
+| 音色 | 版本 | 采样率 | 基频引导 | 检索索引 |
+| :--- | :--- | :--- | :--- | :--- |
+| `kikiV1` | v1 | 40 kHz | 有 | 有 |
+| `keruanV1` | v1 | 40 kHz | 有 | 有 |
+| `guanguanV1` | v1 | 40 kHz | 有 | 有 |
+| `zhanzhanv2-xi` | v2 | 40 kHz | 有 | 有 |
+| `youzhanv2-xi` | v2 | 48 kHz | 有 | 官方从未发布 |
+
+`realtime_server.py` 与 `enable_rvc_autostart.sh` 的默认音色均为 `kikiV1`。取回并放置：
+
+```bash
+uv run hf download licyk/rvc-model \
+  voices/kikiV1/kikiV1.pth voices/kikiV1/kikiV1.index \
+  --revision main --local-dir .model-downloads
+
+mkdir -p assets/weights assets/indices
+cp .model-downloads/voices/kikiV1/kikiV1.pth assets/weights/
+cp .model-downloads/voices/kikiV1/kikiV1.index assets/indices/
+```
+
+其余音色按同样的目录结构替换文件名即可。`youzhanv2-xi` 没有索引，使用时把检索比率保持为 `0`。
+
 ### 4. 启动实时推理 WebUI
 
 ```bash
@@ -206,7 +232,9 @@ VST2 / VST3 插件为独立的 CMake 工程，见 [RVCRealtimeVST/README.md](./R
 
 ![实时变声与参数分层](./docs/assets/feature-realtime-voice.svg)
 
-热参数共 9 项：输出模式、变调、共振峰、检索比率、混音比率、音高提取方法、噪声门阈值与输入、输出双向降噪。结构性参数共 10 项：音色权重与索引路径、主机 API、WASAPI 独占、输入输出设备、采样率来源，以及块长、交叉淡化长度、上下文长度三个缓冲几何参数。
+热参数共 12 项：输出模式、变调、共振峰、检索比率、混音比率、音高提取方法、噪声门阈值、输入与输出双向降噪，以及静音休眠的开关、阈值与保持时长。结构性参数共 10 项：音色权重与索引路径、主机 API、WASAPI 独占、输入输出设备、采样率来源，以及块长、交叉淡化长度、上下文长度三个缓冲几何参数。
+
+静音休眠把空闲时的算力开销降到零。判定取 10 ms 子帧的输入峰值 RMS，而非整块 RMS：400 ms 的块若只有末尾 10 ms 有音节起始，整块 RMS 会低到 `-41 dBFS` 量级，峰值帧却是 `-25 dBFS` 量级，用块级统计量会把这个音头吞掉。进入休眠前，`_silent_frames` 只累计已经完整推理排空的静音帧，并先校验该累计量再叠加当前块，因此块长大于保持时长时也不会截断前一块的尾音；过渡块以 `sola_buffer × fade_out_window` 平滑淡出。唤醒时不拼接旧状态，而是清零 `input_wav` 与全部伴生缓冲、把音高缓存置为无声编码，再以前置 90 ms 静音衔接新块，使注意力的上下文从真正的静音开始。
 
 界面上每个参数的中文名后都跟随一个等宽标签，标注其在 `configs/config.json` 中的原始键名，便于直接对照配置与日志。
 
@@ -217,6 +245,8 @@ VBAN 页面分为状态监控与配置诊断两个页签。状态监控采用类
 ![VBAN 状态监控](./docs/assets/feature-vban-monitor.svg)
 
 配置诊断页负责写入与验证。表单字段经归一化校验后写入 `vban.env`，由 `vban_manager.py` 渲染成 PipeWire drop-in 并重载用户级服务；诊断区同时给出本机接口、监听端口、PipeWire 节点、systemd 单元状态与路由日志尾部。
+
+发包节奏提供与 Voicemeeter `Net Quality` 对应的五档预设。该预设决定接收缓冲深度与批次突发周期：`Optimal` 512 samples、`Fast` 1024、`Medium` 2048、`Slow` 4096、`Very Slow` 8192，界面按当前采样率折算成毫秒填入表单。单包时长受 VBAN 协议与 1408 字节以太网载荷双重约束，预设不改变该上限；选择 `Custom` 后才展开接收缓冲、最小与最大封包间隔三个原始数值输入框。
 
 ### 低开销 GPU 与引擎遥测
 
@@ -272,8 +302,8 @@ VBAN 页面分为状态监控与配置诊断两个页签。状态监控采用类
 
 | 键名 | 中文名 | 生效方式 | 范围 | 默认值 |
 | :--- | :--- | :--- | :--- | :--- |
-| `pth_path` | 音色权重 | 结构性 | — | `assets/weights/example.pth` |
-| `index_path` | 检索索引 | 结构性 | — | `assets/indices/example.index` |
+| `pth_path` | 音色权重 | 结构性 | — | `assets/weights/kikiV1.pth` |
+| `index_path` | 检索索引 | 结构性 | — | `assets/indices/kikiV1.index` |
 | `sg_hostapi` | 主机 API | 结构性 | — | `PulseAudio` |
 | `sg_wasapi_exclusive` | WASAPI 独占 | 结构性 | 布尔 | `false` |
 | `sg_input_device` | 输入设备 | 结构性 | — | `rvc_vban_in.monitor` |
@@ -291,12 +321,23 @@ VBAN 页面分为状态监控与配置诊断两个页签。状态监控采用类
 | `threhold` | 噪声门阈值 | 热 | -60–0 dB | `-60.0` |
 | `I_noise_reduce` | 输入降噪 | 热 | 布尔 | `false` |
 | `O_noise_reduce` | 输出降噪 | 热 | 布尔 | `false` |
+| `silence_skip` | 启用静音休眠 | 热 | 布尔 | `true` |
+| `silence_threshold` | 休眠触发阈值 | 热 | -90–-20 dBFS | `-55.0` |
+| `silence_hold` | 静音保持时长 | 热 | 0.2–10.0 s | `1.5` |
 
 `rmvpe` 精度最好，`fcpe` 更快，`pm` 最省算力。`threhold` 取 `-60` 表示关闭噪声门。
 
+`silence_threshold` 与 `silence_hold` 需要按上游链路调整。若 Voicemeeter 已经开启数字噪声门，静音段的残留电平可能低于 `-90 dBFS`，此时把阈值调到 `-90` 可缩短入睡延迟；保持时长取 `1.2–1.5 s` 即可覆盖尾音排空。上游底噪较高时则相反，应把阈值提到 `-45` 至 `-50 dBFS`，避免把轻声的句首误判为静音。
+
 ### VBAN 网络配置
 
-`vban.env` 由 `apply_vban_config.sh` 读取并渲染为 `~/.config/pipewire/pipewire.conf.d/99-rvc-vban.conf`。
+`vban.env` 由 `apply_vban_config.sh` 读取并渲染为 `~/.config/pipewire/pipewire.conf.d/99-rvc-vban.conf`。该文件携带部署地址，不随仓库分发；初次部署先复制模板再填写：
+
+```bash
+cp vban.env.example vban.env
+# 编辑 vban.env 中的 VOICEMEETER_IP
+./apply_vban_config.sh
+```
 
 | 键名 | 说明 | 示例 |
 | :--- | :--- | :--- |

@@ -32,6 +32,7 @@
 | `docs/` | 多语言文档与 `assets/` 下的示意图 |
 | `RVCRealtimeVST/` | 独立插件工程，自带 `README.md` 与 `scripts/` |
 | `apply_vban_config.sh` | 依据 `vban.env` 生成 PipeWire 配置并重载 |
+| `vban.env.example` | `vban.env` 的模板，入库；实际 `vban.env` 含部署地址，不入库 |
 | `enable_rvc_autostart.sh` / `disable_rvc_autostart.sh` | 安装或移除 systemd 用户级单元 |
 | `run_rvc_rocm.sh` | 以音频用户身份、携带 ROCm 兼容变量启动 Python |
 
@@ -95,7 +96,7 @@ pnpm build      # tsc -b && vite build，输出到 realtime_web/dist/
 
 **热路径不写日志。** 音频回调与高频轮询路径禁止同步日志输出。`uvicorn` 访问日志默认由 `RVC_ACCESS_LOG=0` 关闭，因为控制台每 1.5 s 轮询 `/api/status` 会与音频回调争用 GIL 并写满日志文件。退出路径由 `BoundedServer` 施加 3 s 硬上限，避免长连接阻塞重启。
 
-**参数分层。** `HOT_KEYS`（`threhold`、`pitch`、`formant`、`index_rate`、`rms_mix_rate`、`f0method`、`I_noise_reduce`、`O_noise_reduce`、`function`）通过 `PATCH /api/params` 即时生效。`STRUCTURAL_KEYS`（`pth_path`、`index_path`、`sg_hostapi`、`sg_wasapi_exclusive`、`sg_input_device`、`sg_output_device`、`sr_type`、`block_time`、`crossfade_length`、`extra_time`）会重建缓冲并重启音频流。新增参数时必须明确归入其中一组，两组之外的键不会被持久化。
+**参数分层。** `HOT_KEYS`（`threhold`、`pitch`、`formant`、`index_rate`、`rms_mix_rate`、`f0method`、`I_noise_reduce`、`O_noise_reduce`、`function`、`silence_skip`、`silence_threshold`、`silence_hold`）通过 `PATCH /api/params` 即时生效。`STRUCTURAL_KEYS`（`pth_path`、`index_path`、`sg_hostapi`、`sg_wasapi_exclusive`、`sg_input_device`、`sg_output_device`、`sr_type`、`block_time`、`crossfade_length`、`extra_time`）会重建缓冲并重启音频流。新增参数时必须明确归入其中一组，两组之外的键不会被持久化。
 
 **`configs/config.py` 在导入期解析 `sys.argv`。** 该模块在导入与构造时调用 `argparse.parse_args()` 并拒绝未知参数。任何新入口必须先用 `argparse` 解析自身参数，再把 `sys.argv` 重置为 `[sys.argv[0]]`，`realtime_server.py` 与 `infer/cli.py` 均已采用该模式。
 

@@ -759,7 +759,7 @@ export function VbanPanel({ api: state }: { api: ApiState }) {
               <Input
                 value={form?.voicemeeter_ip ?? ""}
                 disabled={!form || saving}
-                placeholder="192.168.31.43"
+                placeholder="192.0.2.10"
                 onChange={(event) => update("voicemeeter_ip", event.target.value)}
               />
             </Field>

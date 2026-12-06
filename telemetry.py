@@ -437,7 +437,7 @@ class VbanMonitor:
         recv_port = self._as_int(env.get("VBAN_RECV_PORT"), 6980)
         send_port = self._as_int(env.get("VBAN_SEND_PORT"), 6980)
         latency = self._as_int(env.get("VBAN_RECV_LATENCY_MS"), 20)
-        target = (env.get("VOICEMEETER_IP") or "192.168.31.43").strip()
+        target = (env.get("VOICEMEETER_IP") or "").strip()
         config = {
             "voicemeeter_ip": target,
             "recv_port": recv_port,

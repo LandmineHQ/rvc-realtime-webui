@@ -73,7 +73,7 @@ def parse_env_file(path: Path) -> Dict[str, str]:
 def load_vban_config(path: Path) -> Dict[str, Any]:
     raw = parse_env_file(path)
     defaults = {
-        "VOICEMEETER_IP": "192.168.31.43",
+        "VOICEMEETER_IP": "",
         "VBAN_LOCAL_IP": "0.0.0.0",
         "VBAN_RECV_ALLOW_IP": "",
         "VBAN_RECV_PORT": "6980",
@@ -485,6 +485,10 @@ def tail_log(path: Path, limit: int = 15) -> List[str]:
 
 def ping_host(host: str, timeout: int = 1) -> Dict[str, Any]:
     started = time.perf_counter()
+    # An unset peer is a configuration state, not a reachability verdict: return
+    # before spawning ping, which would otherwise parse an empty hostname.
+    if not (host or "").strip():
+        return {"reachable": False, "rtt_ms": None, "elapsed_ms": 0}
     code, out = run(["ping", "-c", "1", "-W", str(timeout), host], timeout=timeout + 2.0)
     elapsed = (time.perf_counter() - started) * 1000
     rtt = None
@@ -515,7 +519,7 @@ def collect(
     }
     nodes = pactl_nodes()
     sessions = vban_sessions()
-    ping = ping_host(config["voicemeeter_ip"]) if with_ping else None
+    ping = ping_host(config["voicemeeter_ip"]) if (with_ping and config["voicemeeter_ip"]) else None
 
     lan = [item for item in interfaces if not item["virtual"]]
     self_info = {
@@ -605,7 +609,7 @@ def collect(
             "sessions",
             "对端来流",
             "warn",
-            f"尚未收到来自 {config['voicemeeter_ip']} 的 VBAN 流；在 Voicemeeter 中启用 VBAN Stream Out 即可",
+            f"尚未收到来自 {config['voicemeeter_ip'] or '对端'} 的 VBAN 流；在 Voicemeeter 中启用 VBAN Stream Out 即可",
         )
 
     expect_in = "rvc_vban_in.monitor"
@@ -621,22 +625,27 @@ def collect(
         + ("" if input_ok and output_ok else f"（建议 {expect_in} / {expect_out}）"),
     )
 
+    peer_label = config["voicemeeter_ip"] or "对端"
     if ping is None:
         add(
             "peer",
             "Voicemeeter 连通性",
             "warn",
-            f"{config['voicemeeter_ip']} 尚未测试；点击「立即诊断」发送 ICMP 探测",
+            (
+                "尚未配置 Voicemeeter IP；在上方表单填写并保存后即可探测"
+                if not config["voicemeeter_ip"]
+                else f"{peer_label} 尚未测试；点击「立即诊断」发送 ICMP 探测"
+            ),
         )
     elif ping["reachable"]:
         rtt = f"{ping['rtt_ms']:.1f} ms" if ping["rtt_ms"] is not None else "已响应"
-        add("peer", "Voicemeeter 连通性", "ok", f"{config['voicemeeter_ip']} 可达，RTT {rtt}")
+        add("peer", "Voicemeeter 连通性", "ok", f"{peer_label} 可达，RTT {rtt}")
     else:
         add(
             "peer",
             "Voicemeeter 连通性",
             "error",
-            f"{config['voicemeeter_ip']} 未响应 ICMP；确认目标主机在线且允许 ping，"
+            f"{peer_label} 未响应 ICMP；确认目标主机在线且允许 ping，"
             "或该主机禁用了 ICMP（此时 VBAN 仍可能正常）",
         )
 

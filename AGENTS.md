@@ -104,4 +104,4 @@ pnpm build      # tsc -b && vite build，输出到 realtime_web/dist/
 
 **ROCm 与核显调优。** 非官方支持的 GPU 或 APU 需要 `HSA_OVERRIDE_GFX_VERSION`（RDNA3 APU 取 `11.0.2`）。ROCm 下设置 `RVC_CUDA_GRAPH=0`；HIP Graph 对该模型无效，`torch.compile` 需要本机编译器。显存遥测同时读取 `mem_info_vram_*` 与 `mem_info_gtt_*`，在统一内存核显上推理权重主要分配于 GTT，两者并行采样以兼顾独显与核显。
 
-**Git 卫生。** `configs/config.json` 是本地运行态，`vban.env` 含部署相关的地址信息，`assets/` 与 `.venv/` 体积巨大，`*.egg-info/` 为构建残留，均不应进入提交。提交前端变更时，`src/` 与 `dist/` 必须同时更新。
+**Git 卫生。** `configs/config.json` 以模板形式入库（默认指向 `kikiV1`），但控制台每次保存参数都会原地重写它，因此本地调参后不得把该文件带进业务提交；`vban.env` 含部署相关的地址信息，从 `vban.env.example` 复制而来且始终不入库；`assets/` 与 `.venv/` 体积巨大，`*.egg-info/` 为构建残留，均不应进入提交。提交前端变更时，`src/` 与 `dist/` 必须同时更新。

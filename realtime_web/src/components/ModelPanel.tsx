@@ -1,11 +1,15 @@
 import { useMemo } from "react";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Separator } from "@/components/ui/separator";
 import { SelectField } from "@/components/fields";
+import {
+  Card,
+  CardContent,
+  PanelHeader,
+  StructuralBadge,
+} from "@/components/panel";
 import type { ApiState } from "@/hooks/useRealtimeApi";
 import { cn } from "@/lib/utils";
-import { RefreshCw, Search } from "lucide-react";
+import { ArrowRight, RefreshCw, Search } from "lucide-react";
 
 function stem(path: string | undefined): string {
   if (!path) return "未选择";
@@ -54,26 +58,63 @@ export function ModelPanel({ api }: { api: ApiState }) {
   return (
     <div className="space-y-5">
       <Card>
-        <CardHeader className="flex-row items-start justify-between space-y-0">
-          <div className="space-y-1">
-            <CardTitle>音色模型</CardTitle>
-            <CardDescription>
-              切换权重会按同名规则自动匹配检索索引；变更属于结构性参数，运行中会自动重启音频流。
-            </CardDescription>
-          </div>
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={api.busy}
-            onClick={() => void api.refreshModels()}
-          >
-            <RefreshCw />
-            刷新
-          </Button>
-        </CardHeader>
+        <PanelHeader
+          title="音色模型"
+          tags={["pth_path", "index_path"]}
+          badge={<StructuralBadge />}
+          aside={
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={api.busy}
+              onClick={() => void api.refreshModels()}
+            >
+              <RefreshCw />
+              刷新
+            </Button>
+          }
+        >
+          切换权重会按同名规则自动匹配检索索引；变更属于结构性参数，运行中会自动重启音频流。
+        </PanelHeader>
         <CardContent className="space-y-4">
+          {/* Pairing summary strip, mirroring feature-realtime-voice.svg */}
+          <div className="flex flex-wrap items-center gap-2 rounded-xl border border-border bg-slate-50/60 px-3 py-2.5 dark:bg-slate-900/40">
+            <span className="font-mono text-[11px] text-foreground">
+              {stem(config?.pth_path)}.pth
+            </span>
+            <ArrowRight
+              className={cn(
+                "h-3 w-3 shrink-0",
+                matched ? "text-[#00D26A]" : "text-slate-400 dark:text-slate-500",
+              )}
+            />
+            <span
+              className={cn(
+                "text-[10.5px]",
+                matched ? "text-emerald-700 dark:text-emerald-400" : "text-slate-500 dark:text-slate-400",
+              )}
+            >
+              {matched ? "自动匹配同名索引" : "未找到同名索引"}
+            </span>
+            <ArrowRight
+              className={cn(
+                "h-3 w-3 shrink-0",
+                matched ? "text-[#00D26A]" : "text-slate-400 dark:text-slate-500",
+              )}
+            />
+            <span
+              className={cn(
+                "font-mono text-[11px]",
+                config?.index_path ? "text-foreground" : "text-slate-400 dark:text-slate-500",
+              )}
+            >
+              {config?.index_path ? `${stem(config.index_path)}.index` : "可留空"}
+            </span>
+          </div>
+
           <SelectField
-            label="推理权重 (.pth)"
+            label="推理权重"
+            tag=".pth"
             value={config?.pth_path ?? ""}
             options={weightOptions}
             placeholder="未发现权重文件"
@@ -86,7 +127,8 @@ export function ModelPanel({ api }: { api: ApiState }) {
             }
           />
           <SelectField
-            label="检索索引 (.index)"
+            label="检索索引"
+            tag=".index"
             value={config?.index_path ? config.index_path : NO_INDEX}
             options={indexOptions}
             disabled={api.busy}
@@ -98,19 +140,17 @@ export function ModelPanel({ api }: { api: ApiState }) {
             }
           />
 
-          <Separator />
+          <div className="h-px w-full bg-border/70" />
 
-          <div className="grid grid-cols-3 gap-3 text-[11px]">
+          <div className="grid grid-cols-3 gap-3">
             {[
               { label: "权重", value: `${weights.length} 个` },
               { label: "索引", value: `${indices.length} 个` },
               { label: "当前音色", value: stem(config?.pth_path) },
             ].map((item) => (
-              <div key={item.label} className="space-y-0.5">
-                <div className="text-[10px] uppercase tracking-wider text-muted-foreground/70">
-                  {item.label}
-                </div>
-                <div className="truncate font-mono text-xs text-foreground">{item.value}</div>
+              <div key={item.label} className="min-w-0 space-y-0.5">
+                <div className="text-[10px] text-slate-500 dark:text-slate-400">{item.label}</div>
+                <div className="truncate font-mono text-[11.5px] text-foreground">{item.value}</div>
               </div>
             ))}
           </div>
@@ -118,57 +158,62 @@ export function ModelPanel({ api }: { api: ApiState }) {
       </Card>
 
       <Card>
-        <CardHeader>
-          <CardTitle>可用列表</CardTitle>
-          <CardDescription>仓库 assets 目录下已下载的全部模型文件。</CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-3">
+        <PanelHeader title="可用列表">仓库 assets 目录下已下载的全部模型文件。</PanelHeader>
+        <CardContent className="space-y-4">
           <div className="space-y-1.5">
-            <div className="text-[10px] uppercase tracking-wider text-muted-foreground/70">
+            <div className="font-mono text-[10px] text-slate-500 dark:text-slate-400">
               assets/weights
             </div>
             <div className="flex flex-wrap gap-1.5">
               {weights.length === 0 ? (
-                <span className="text-[11px] text-muted-foreground/70">未发现 .pth 文件</span>
+                <span className="text-[11px] text-slate-500 dark:text-slate-400">未发现 .pth 文件</span>
               ) : (
-                weights.map((path) => (
-                  <span
-                    key={path}
-                    className={cn(
-                      "inline-flex items-center gap-1 rounded-md border px-2 py-0.5 font-mono text-[11px]",
-                      stem(path) === stem(config?.pth_path)
-                        ? "border-primary/50 bg-primary/10 text-primary"
-                        : "border-border/60 bg-secondary/40 text-muted-foreground",
-                    )}
-                  >
-                    <Search className="h-2.5 w-2.5 opacity-60" />
-                    {stem(path)}
-                  </span>
-                ))
+                weights.map((path) => {
+                  const active = stem(path) === stem(config?.pth_path);
+                  return (
+                    <span
+                      key={path}
+                      className={cn(
+                        "inline-flex items-center gap-1 rounded-full border px-2 py-[2px] font-mono text-[10.5px]",
+                        active
+                          ? "border-violet-200 bg-violet-50 text-violet-700 dark:border-violet-500/30 dark:bg-violet-500/15 dark:text-violet-300"
+                          : "border-border bg-slate-50 text-slate-500 dark:bg-slate-900/50 dark:text-slate-400",
+                      )}
+                    >
+                      <Search className="h-2.5 w-2.5 opacity-60" />
+                      {stem(path)}
+                    </span>
+                  );
+                })
               )}
             </div>
           </div>
           <div className="space-y-1.5">
-            <div className="text-[10px] uppercase tracking-wider text-muted-foreground/70">
+            <div className="font-mono text-[10px] text-slate-500 dark:text-slate-400">
               assets/indices
             </div>
             <div className="flex flex-wrap gap-1.5">
               {indices.length === 0 ? (
-                <span className="text-[11px] text-muted-foreground/70">未发现 .index 文件</span>
+                <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                  未发现 .index 文件
+                </span>
               ) : (
-                indices.map((path) => (
-                  <span
-                    key={path}
-                    className={cn(
-                      "inline-flex items-center gap-1 rounded-md border px-2 py-0.5 font-mono text-[11px]",
-                      path === config?.index_path
-                        ? "border-primary/50 bg-primary/10 text-primary"
-                        : "border-border/60 bg-secondary/40 text-muted-foreground",
-                    )}
-                  >
-                    {stem(path)}
-                  </span>
-                ))
+                indices.map((path) => {
+                  const active = path === config?.index_path;
+                  return (
+                    <span
+                      key={path}
+                      className={cn(
+                        "inline-flex items-center rounded-full border px-2 py-[2px] font-mono text-[10.5px]",
+                        active
+                          ? "border-violet-200 bg-violet-50 text-violet-700 dark:border-violet-500/30 dark:bg-violet-500/15 dark:text-violet-300"
+                          : "border-border bg-slate-50 text-slate-500 dark:bg-slate-900/50 dark:text-slate-400",
+                      )}
+                    >
+                      {stem(path)}
+                    </span>
+                  );
+                })
               )}
             </div>
           </div>

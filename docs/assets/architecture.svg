@@ -11,6 +11,9 @@
     <marker id="aArrowDash" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
       <path d="M0 0 L10 5 L0 10 z" fill="#3B82F6"/>
     </marker>
+    <marker id="aArrowSleep" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M0 0 L10 5 L0 10 z" fill="#0EA5E9"/>
+    </marker>
   </defs>
 
   <!-- LAYER 1: network audio -->
@@ -72,11 +75,18 @@
   <text x="582" y="152" font-size="8" fill="#64748B">输出环带预充，欠载计数可观测</text>
 
   <path d="M544 123 L566 123" stroke="#64748B" stroke-width="1.4" marker-end="url(#aArrow)"/>
-  <path d="M620 164 L620 190" stroke="#64748B" stroke-width="1.4" marker-end="url(#aArrow)"/>
+  <path d="M656 164 L656 190" stroke="#64748B" stroke-width="1.4" marker-end="url(#aArrow)"/>
 
-  <rect x="452" y="192" width="216" height="52" rx="10" fill="#FFFFFF" stroke="#E2E8F0"/>
-  <text x="468" y="212" font-size="9.5" font-weight="600" fill="#0F172A">推理线程 rvc-infer</text>
-  <text x="468" y="230" font-size="8.5" fill="#475569">按 block_frame 取块，结果写入输出环</text>
+  <rect x="352" y="192" width="188" height="56" rx="10" fill="#FFFFFF" stroke="#E2E8F0"/>
+  <text x="368" y="212" font-size="9.5" font-weight="600" fill="#0F172A">推理线程 rvc-infer</text>
+  <text x="368" y="230" font-size="8" fill="#475569">按 block_frame 取块并写回输出环</text>
+
+  <rect x="554" y="192" width="204" height="56" rx="10" fill="#F0F9FF" stroke="#BAE6FD"/>
+  <text x="570" y="210" font-size="9" font-weight="600" fill="#0369A1">静音休眠门控（省电）</text>
+  <text x="570" y="226" font-size="7.5" fill="#0C4A6E">10 ms 峰值低于阈值 → 跳过 GPU</text>
+  <text x="570" y="239" font-size="7.5" fill="#0C4A6E">唤醒时先填充空白上下文再接入</text>
+
+  <path d="M554 220 L542 220" stroke="#0EA5E9" stroke-width="1.4" marker-end="url(#aArrowSleep)"/>
 
   <!-- pipeline chain: row 1 left to right, row 2 right to left -->
   <text x="352" y="274" font-size="9" font-weight="600" fill="#475569">单块推理管线</text>
@@ -113,7 +123,7 @@
 
   <rect x="352" y="404" width="406" height="52" rx="10" fill="#F8FAFC" stroke="#E2E8F0"/>
   <text x="368" y="424" font-size="9" font-weight="600" fill="#0F172A">参数边界</text>
-  <text x="368" y="442" font-size="8" fill="#475569">热参数 9 项随块读取；结构性参数 10 项触发缓冲重建</text>
+  <text x="368" y="442" font-size="8" fill="#475569">热参数 12 项（含静音休眠 3 项）随块读取；结构性参数 10 项触发缓冲重建</text>
 
   <rect x="352" y="470" width="406" height="60" rx="10" fill="#FFFFFF" stroke="#E2E8F0"/>
   <text x="368" y="490" font-size="9" font-weight="600" fill="#0F172A">缓冲几何</text>

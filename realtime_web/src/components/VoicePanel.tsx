@@ -1,22 +1,20 @@
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
-import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
-import { Separator } from "@/components/ui/separator";
+import { Segmented } from "@/components/ui/segmented";
 import { ParamTag, SliderField } from "@/components/fields";
+import {
+  Card,
+  CardContent,
+  HotBadge,
+  PanelHeader,
+} from "@/components/panel";
 import type { ApiState } from "@/hooks/useRealtimeApi";
 import { useHotParams } from "@/hooks/useHotParams";
 import type { F0Method, FunctionMode } from "@/lib/types";
-import { cn } from "@/lib/utils";
 
 const F0_OPTIONS: { value: F0Method; label: string; hint: string }[] = [
-  { value: "rmvpe", label: "rmvpe", hint: "推荐，精度与速度平衡" },
-  { value: "fcpe", label: "fcpe", hint: "更快，低音区略粗糙" },
-  { value: "pm", label: "pm", hint: "最省算力，噪声下易错" },
-];
-
-const MODES: { value: FunctionMode; label: string; hint: string }[] = [
-  { value: "vc", label: "变声输出", hint: "经模型转换后回送" },
-  { value: "im", label: "仅监听输入", hint: "跳过推理直接直通" },
+  { value: "rmvpe", label: "rmvpe · 推荐", hint: "精度与速度平衡" },
+  { value: "fcpe", label: "fcpe · 更快", hint: "低音区略粗糙" },
+  { value: "pm", label: "pm · 最省算力", hint: "噪声下易错" },
 ];
 
 export function VoicePanel({ api }: { api: ApiState }) {
@@ -33,56 +31,33 @@ export function VoicePanel({ api }: { api: ApiState }) {
   return (
     <div className="space-y-5">
       <Card>
-        <CardHeader>
-          <CardTitle className="flex flex-wrap items-center gap-2">
-            工作模式
-            <ParamTag name="function" />
-          </CardTitle>
-          <CardDescription>
-            变声模式下音频经模型推理；监听模式跳过推理，把输入直接送到输出，用于对照检查链路与增益。
-          </CardDescription>
-        </CardHeader>
+        <PanelHeader title="工作模式" tags={["function"]} badge={<HotBadge />}>
+          变声模式下音频经模型推理；监听模式跳过推理，把输入直接送到输出，用于对照检查链路与增益。
+        </PanelHeader>
         <CardContent>
-          <div className="grid gap-2 sm:grid-cols-2">
-            {MODES.map((item) => (
-              <button
-                key={item.value}
-                type="button"
-                onClick={() => set("function", item.value)}
-                className={cn(
-                  "rounded-lg border px-3 py-2.5 text-left transition-colors",
-                  mode === item.value
-                    ? "border-primary/50 bg-primary/10"
-                    : "border-border/60 bg-secondary/30 hover:bg-secondary/60",
-                )}
-              >
-                <div className="flex items-center gap-2">
-                  <span
-                    className={cn(
-                      "h-1.5 w-1.5 rounded-full",
-                      mode === item.value ? "bg-primary" : "bg-muted-foreground/40",
-                    )}
-                  />
-                  <span className="text-xs font-medium text-foreground">{item.label}</span>
-                  <span className="ml-auto font-mono text-[10px] text-muted-foreground/70">
-                    {item.value}
-                  </span>
-                </div>
-                <p className="mt-1 pl-3.5 text-[11px] leading-relaxed text-muted-foreground/80">
-                  {item.hint}
-                </p>
-              </button>
-            ))}
-          </div>
+          <Segmented<FunctionMode>
+            tone="solid"
+            className="w-full sm:w-auto"
+            value={mode}
+            options={[
+              { value: "vc", label: "变声输出" },
+              { value: "im", label: "仅监听输入" },
+            ]}
+            onChange={(next) => set("function", next)}
+          />
+          <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground/85">
+            {mode === "vc"
+              ? "输入经声码器重建后回送，端到端引入模型推理延迟。"
+              : "输入直通输出，延迟仅剩缓冲与 SOLA，用于判断故障出在设备还是模型。"}
+          </p>
         </CardContent>
       </Card>
 
       <Card>
-        <CardHeader>
-          <CardTitle>常规</CardTitle>
-          <CardDescription>以下参数运行中实时生效，不会中断音频流。</CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-4">
+        <PanelHeader title="常规" badge={<HotBadge />}>
+          以下参数运行中实时生效，不会中断音频流。
+        </PanelHeader>
+        <CardContent className="space-y-5">
           <SliderField
             label="音调设置"
             tag="pitch"
@@ -90,6 +65,8 @@ export function VoicePanel({ api }: { api: ApiState }) {
             min={-16}
             max={16}
             step={1}
+            minLabel="-16"
+            maxLabel="+16"
             format={(value) => `${value > 0 ? "+" : ""}${value.toFixed(0)} 半音`}
             hint="男声转女声通常取 +12；变调只改音高基频，不改变共振峰。"
             onChange={(value) => set("pitch", value)}
@@ -101,6 +78,8 @@ export function VoicePanel({ api }: { api: ApiState }) {
             min={-2}
             max={2}
             step={0.05}
+            minLabel="-2.0"
+            maxLabel="+2.0"
             format={(value) => `${value > 0 ? "+" : ""}${value.toFixed(2)}`}
             hint="整体缩放共振峰频率；负值更浑厚，正值更明亮。"
             onChange={(value) => set("formant", value)}
@@ -112,6 +91,8 @@ export function VoicePanel({ api }: { api: ApiState }) {
             min={0}
             max={1}
             step={0.01}
+            minLabel="0.00"
+            maxLabel="1.00"
             format={(value) => value.toFixed(2)}
             disabled={!config?.index_path}
             hint={
@@ -128,39 +109,36 @@ export function VoicePanel({ api }: { api: ApiState }) {
             min={0}
             max={1}
             step={0.01}
+            minLabel="0.00"
+            maxLabel="1.00"
             format={(value) => value.toFixed(2)}
             hint="0 完全跟随输入包络，1 保留模型自身动态。"
             onChange={(value) => set("rms_mix_rate", value)}
           />
 
-          <Separator />
+          <div className="h-px w-full bg-border/70" />
 
           <div className="space-y-2">
             <div className="flex flex-wrap items-center gap-1.5">
-              <Label className="text-xs font-medium text-muted-foreground">音高算法</Label>
+              <Label className="text-[12.5px] font-medium text-slate-600 dark:text-slate-300">
+                音高算法
+              </Label>
               <ParamTag name="f0method" />
             </div>
-            <RadioGroup
-              className="grid gap-2 sm:grid-cols-3"
+            <Segmented<F0Method>
+              className="w-full"
               value={f0method}
-              onValueChange={(next) => set("f0method", next as F0Method)}
-            >
-              {F0_OPTIONS.map((option) => (
-                <label
-                  key={option.value}
-                  htmlFor={`f0-${option.value}`}
-                  className="flex cursor-pointer items-start gap-2 rounded-lg border border-border/60 bg-secondary/30 px-3 py-2.5 transition-colors hover:bg-secondary/60"
-                >
-                  <RadioGroupItem id={`f0-${option.value}`} value={option.value} className="mt-0.5" />
-                  <span className="space-y-0.5">
-                    <span className="block font-mono text-xs text-foreground">{option.label}</span>
-                    <span className="block text-[11px] leading-relaxed text-muted-foreground/80">
-                      {option.hint}
-                    </span>
-                  </span>
-                </label>
-              ))}
-            </RadioGroup>
+              options={F0_OPTIONS.map((option) => ({
+                value: option.value,
+                label: option.label,
+                title: option.hint,
+              }))}
+              onChange={(next) => set("f0method", next)}
+            />
+            <p className="text-[11px] leading-relaxed text-muted-foreground/85">
+              {F0_OPTIONS.find((option) => option.value === f0method)?.hint}。切换只影响基频提取，
+              不重建缓冲。
+            </p>
           </div>
         </CardContent>
       </Card>

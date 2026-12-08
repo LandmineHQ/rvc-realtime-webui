@@ -544,20 +544,27 @@ export function VbanPanel({ api: state }: { api: ApiState }) {
 
   return (
     <div className="space-y-5">
-      <div className="flex items-center gap-1 border-b border-border/70">
+      {/* Tabs mirror `feature-vban-monitor.svg`: violet pill for the selected
+          panel, saturated health dot and the live uptime figure inline. */}
+      <div className="flex items-center gap-2 border-b border-border">
         <button
           type="button"
           onClick={() => setTab("status")}
           className={cn(
-            "-mb-px flex items-center gap-2 border-b-2 px-3 py-2 text-xs font-medium transition-colors",
+            "-mb-px flex items-center gap-2 rounded-t-lg border border-b-0 px-3.5 py-2 text-[12px] font-medium transition-colors",
             tab === "status"
-              ? "border-primary text-foreground"
-              : "border-transparent text-muted-foreground hover:text-foreground",
+              ? "border-violet-200 bg-violet-50 text-violet-700 dark:border-violet-500/30 dark:bg-violet-500/15 dark:text-violet-300"
+              : "border-transparent text-slate-500 hover:text-foreground dark:text-slate-400",
           )}
         >
-          <span className={cn("h-2 w-2 rounded-full", healthDot)} />
-          状态监控
-          <span className="font-mono text-[10px] tabular-nums text-muted-foreground/80">
+          <span className={cn("h-[7px] w-[7px] rounded-full", healthDot)} />
+          <span className={tab === "status" ? "font-semibold" : undefined}>状态监控</span>
+          <span
+            className={cn(
+              "font-mono text-[10px] tabular-nums",
+              tab === "status" ? "text-emerald-700 dark:text-emerald-400" : "text-slate-400",
+            )}
+          >
             {health ? `${health.uptime_pct.toFixed(1)}%` : "—"}
           </span>
         </button>
@@ -565,10 +572,10 @@ export function VbanPanel({ api: state }: { api: ApiState }) {
           type="button"
           onClick={() => setTab("config")}
           className={cn(
-            "-mb-px border-b-2 px-3 py-2 text-xs font-medium transition-colors",
+            "-mb-px rounded-t-lg border border-b-0 px-3.5 py-2 text-[12px] font-medium transition-colors",
             tab === "config"
-              ? "border-primary text-foreground"
-              : "border-transparent text-muted-foreground hover:text-foreground",
+              ? "border-violet-200 bg-violet-50 font-semibold text-violet-700 dark:border-violet-500/30 dark:bg-violet-500/15 dark:text-violet-300"
+              : "border-transparent text-slate-500 hover:text-foreground dark:text-slate-400",
           )}
         >
           配置与诊断

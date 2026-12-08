@@ -745,22 +745,30 @@ function HealthCard({
   unit,
   tone,
   hint,
+  dot,
 }: {
   label: string;
   value: string;
   unit?: string;
   tone?: "green" | "red" | "default";
   hint?: string;
+  /** Colour of the corner marker; one hue per statistic, as in the diagram. */
+  dot?: string;
 }) {
   return (
-    <div className="min-w-0 rounded-lg border border-border/60 bg-secondary/30 px-3 py-2">
-      <div className="truncate text-[10px] uppercase tracking-wider text-muted-foreground/80">
-        {label}
-      </div>
-      <div className="mt-0.5 flex items-baseline gap-1">
+    <div className="relative min-w-0 rounded-xl border border-border bg-card px-3 py-2.5">
+      {dot ? (
+        <span
+          aria-hidden
+          className="absolute right-2.5 top-2.5 h-[6px] w-[6px] rounded-full"
+          style={{ backgroundColor: dot }}
+        />
+      ) : null}
+      <div className="truncate pr-3 text-[10px] text-slate-500 dark:text-slate-400">{label}</div>
+      <div className="mt-1 flex items-baseline gap-1">
         <span
           className={cn(
-            "font-mono text-lg leading-tight tabular-nums",
+            "font-mono text-[17px] font-semibold leading-none tabular-nums tracking-tight",
             tone === "green" && TEXT_GREEN,
             tone === "red" && TEXT_RED,
             (!tone || tone === "default") && "text-foreground",
@@ -768,9 +776,9 @@ function HealthCard({
         >
           {value}
         </span>
-        {unit ? <span className="text-xs text-muted-foreground">{unit}</span> : null}
+        {unit ? <span className="text-[10.5px] text-slate-500">{unit}</span> : null}
       </div>
-      <div className="truncate text-[11px] text-muted-foreground/70" title={hint}>
+      <div className="mt-1 truncate text-[10px] text-slate-500 dark:text-slate-400" title={hint}>
         {hint ?? "\u00a0"}
       </div>
     </div>
@@ -878,13 +886,22 @@ export function VbanMonitorView({ api: state }: { api: ApiState }) {
 
       {/* --------------------------------------------------- Kuma style banner */}
       <Card>
-        <CardContent className="space-y-4 pt-4">
-          <div className="flex flex-wrap items-start justify-between gap-3">
+        <CardContent className="space-y-4 pt-4 md:pt-4">
+          <div
+            className={cn(
+              "flex flex-wrap items-start justify-between gap-3 rounded-xl border px-3.5 py-3",
+              healthy
+                ? "border-emerald-200 bg-emerald-50/70 dark:border-emerald-500/30 dark:bg-emerald-500/10"
+                : unstable
+                  ? "border-rose-200 bg-rose-50/70 dark:border-rose-500/30 dark:bg-rose-500/10"
+                  : "border-border bg-slate-50/70 dark:bg-slate-900/40",
+            )}
+          >
             <div className="flex min-w-0 items-start gap-3">
-              <span className="relative mt-1 flex h-3.5 w-3.5 shrink-0">
+              <span className="relative mt-[3px] flex h-3.5 w-3.5 shrink-0">
                 {(healthy || unstable) && (
                   <span
-                    className="absolute inline-flex h-full w-full animate-ping rounded-full opacity-70"
+                    className="absolute inline-flex h-full w-full animate-ping rounded-full opacity-60"
                     style={{ backgroundColor: displayColor }}
                   />
                 )}
@@ -895,24 +912,38 @@ export function VbanMonitorView({ api: state }: { api: ApiState }) {
               </span>
               <div className="min-w-0 space-y-1">
                 <div className="flex flex-wrap items-center gap-2">
-                  <h2 className="text-sm font-semibold tracking-tight">
+                  <h2 className="text-[13.5px] font-semibold tracking-tight text-foreground">
                     {healthy
-                      ? "VBAN 链路稳定"
+                      ? "VBAN 链路在线"
                       : unstable
                         ? "VBAN 链路不稳定"
                         : loading
                           ? "正在建立监控"
                           : "等待首个采样"}
                   </h2>
-                  <Badge variant={healthy ? "success" : unstable ? "destructive" : "secondary"}>
+                  <span
+                    className="rounded-full px-2.5 py-[2px] font-mono text-[10px] font-bold tracking-wide text-white"
+                    style={{
+                      backgroundColor: healthy ? PILL_GREEN : unstable ? PILL_RED : "#6B7280",
+                    }}
+                  >
                     {healthy ? "UP" : unstable ? "DOWN" : "IDLE"}
-                  </Badge>
+                  </span>
+                  <span
+                    className="rounded-full px-2.5 py-[2px] font-mono text-[10px] font-bold tabular-nums text-white"
+                    style={{
+                      backgroundColor: healthy ? PILL_GREEN : unstable ? PILL_RED : "#6B7280",
+                    }}
+                    title="窗口内链路在线率"
+                  >
+                    {summary ? `${summary.uptime_pct.toFixed(2)}%` : "—"} UP
+                  </span>
                 </div>
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[11px] text-muted-foreground">
-                  <span className="truncate">{endpoint}</span>
-                  <span className="text-muted-foreground/40">|</span>
+                <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 font-mono text-[10.5px] text-slate-500 dark:text-slate-400">
                   <span className="truncate">{channel}</span>
-                  <span className="text-muted-foreground/40">|</span>
+                  <span className="text-slate-300 dark:text-slate-600">·</span>
+                  <span className="truncate">{endpoint}</span>
+                  <span className="text-slate-300 dark:text-slate-600">·</span>
                   <span>{snapshot?.interval_ms ?? 1000} ms / 点</span>
                 </div>
                 {unstable && summary?.unstable_reason ? (
@@ -934,25 +965,17 @@ export function VbanMonitorView({ api: state }: { api: ApiState }) {
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              <span
-                className="rounded-md px-2.5 py-1 font-mono text-xs font-semibold tabular-nums text-white"
-                style={{ backgroundColor: healthy || unstable ? (healthy ? PILL_GREEN : PILL_RED) : "#6B7280" }}
-                title="窗口内链路在线率"
-              >
-                {summary ? `${summary.uptime_pct.toFixed(2)}%` : "—"}
-              </span>
-
-              <div className="flex items-center rounded-md border border-border/70 p-0.5 text-[11px]">
+              <div className="flex items-center rounded-full border border-border bg-card p-[3px] text-[10.5px]">
                 {WINDOW_OPTIONS.map((option) => (
                   <button
                     key={option.value}
                     type="button"
                     onClick={() => setWindowSec(option.value)}
                     className={cn(
-                      "rounded px-2 py-1 transition-colors",
+                      "rounded-full px-2.5 py-[4px] font-medium transition-colors",
                       windowSec === option.value
-                        ? "bg-primary/15 font-medium text-primary"
-                        : "text-muted-foreground hover:bg-secondary/60",
+                        ? "bg-emerald-500 font-semibold text-white"
+                        : "text-slate-500 hover:text-foreground dark:text-slate-400",
                     )}
                   >
                     {option.label}
@@ -960,7 +983,7 @@ export function VbanMonitorView({ api: state }: { api: ApiState }) {
                 ))}
               </div>
 
-              <div className="flex items-center rounded-md border border-border/70 p-0.5 text-[11px]">
+              <div className="flex items-center rounded-full border border-border bg-card p-[3px] text-[10.5px]">
                 {(
                   [
                     { value: "capsules" as const, label: "胶囊格", icon: Activity },
@@ -974,10 +997,10 @@ export function VbanMonitorView({ api: state }: { api: ApiState }) {
                       type="button"
                       onClick={() => setMode(option.value)}
                       className={cn(
-                        "flex items-center gap-1 rounded px-2 py-1 transition-colors",
+                        "flex items-center gap-1 rounded-full px-2.5 py-[4px] font-medium transition-colors",
                         mode === option.value
-                          ? "bg-primary/15 font-medium text-primary"
-                          : "text-muted-foreground hover:bg-secondary/60",
+                          ? "bg-primary font-semibold text-primary-foreground"
+                          : "text-slate-500 hover:text-foreground dark:text-slate-400",
                       )}
                     >
                       <Icon className="h-3 w-3" />
@@ -990,12 +1013,13 @@ export function VbanMonitorView({ api: state }: { api: ApiState }) {
               <Button
                 variant="outline"
                 size="sm"
+                className="rounded-full"
                 disabled={resetting}
                 onClick={() => void handleReset()}
                 title="清空当前窗口的采样与事件"
               >
                 {resetting ? <Loader2 className="animate-spin" /> : <RotateCcw />}
-                重置统计
+                重置
               </Button>
             </div>
           </div>
@@ -1009,12 +1033,14 @@ export function VbanMonitorView({ api: state }: { api: ApiState }) {
               unit="ms"
               tone={unstable ? "red" : healthy ? "green" : "default"}
               hint={`阈值 ${summary?.threshold_ms?.toFixed(0) ?? "—"} ms`}
+              dot={SAT_GREEN}
             />
             <HealthCard
               label="Average"
               value={fmtMs(summary?.avg_ms)}
               unit="ms"
               hint={`抖动 ${fmtMs(summary?.jitter_ms)} ms`}
+              dot={AVG_COLOR}
             />
             <HealthCard
               label="Top 1% (P1)"
@@ -1022,6 +1048,7 @@ export function VbanMonitorView({ api: state }: { api: ApiState }) {
               unit="ms"
               tone="green"
               hint={`最低 ${fmtMs(summary?.min_ms)} / 最高 ${fmtMs(summary?.max_ms)}`}
+              dot={UDP_COLOR}
             />
             <HealthCard
               label="VBAN 发包速率"
@@ -1038,6 +1065,7 @@ export function VbanMonitorView({ api: state }: { api: ApiState }) {
                   ? `ICMP ${summary.lost_count} · UDP ${summary.udp_drops} · 音频 ${summary.audio_drops}`
                   : undefined
               }
+              dot={SAT_RED}
             />
             <HealthCard
               label="在线率 Uptime"

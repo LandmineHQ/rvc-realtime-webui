@@ -12,14 +12,14 @@ import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
 
 /**
- * The raw config key, shown next to the Chinese label so the panel maps onto
- * the JSON payload one to one. `normal-case` and `tracking-normal` are load
- * bearing: inside `CardTitle` the surrounding `uppercase tracking-wider` would
- * otherwise mangle keys such as `rms_mix_rate`.
+ * The raw config key, rendered as the pale violet capsule used throughout the
+ * diagrams (`#F5F3FF` fill, `#6D28D9` text). `normal-case` and
+ * `tracking-normal` are load bearing: the capsule may sit inside a heading that
+ * would otherwise letter-space keys such as `rms_mix_rate`.
  */
 export function ParamTag({ name }: { name: string }) {
   return (
-    <code className="rounded border border-border/60 bg-secondary/80 px-1.5 py-0.5 font-mono text-[10px] font-normal normal-case leading-none tracking-normal text-muted-foreground">
+    <code className="inline-flex shrink-0 items-center rounded-full bg-violet-50 px-2 py-[1px] font-mono text-[10px] font-medium normal-case leading-[15px] tracking-normal text-violet-700 dark:bg-violet-500/15 dark:text-violet-300">
       {name}
     </code>
   );
@@ -33,6 +33,10 @@ export interface SliderFieldProps {
   max: number;
   step: number;
   hint?: string;
+  /** Rendered under the left end of the track, e.g. `-16`. */
+  minLabel?: string;
+  /** Rendered under the right end of the track, e.g. `+16`. */
+  maxLabel?: string;
   disabled?: boolean;
   format?: (value: number) => string;
   onChange: (value: number) => void;
@@ -47,6 +51,8 @@ export function SliderField({
   max,
   step,
   hint,
+  minLabel,
+  maxLabel,
   disabled,
   format,
   onChange,
@@ -54,13 +60,17 @@ export function SliderField({
 }: SliderFieldProps) {
   const display = format ? format(value) : step < 1 ? value.toFixed(2) : value.toFixed(0);
   return (
-    <div className="space-y-2">
+    <div className={cn("space-y-2", disabled && "opacity-55")}>
       <div className="flex items-baseline justify-between gap-3">
         <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-          <Label className="text-xs font-medium text-muted-foreground">{label}</Label>
+          <Label className="text-[12.5px] font-medium text-slate-600 dark:text-slate-300">
+            {label}
+          </Label>
           {tag ? <ParamTag name={tag} /> : null}
         </div>
-        <span className="shrink-0 font-mono text-sm tabular-nums text-foreground">{display}</span>
+        <span className="shrink-0 font-mono text-xs font-semibold tabular-nums text-foreground">
+          {display}
+        </span>
       </div>
       <Slider
         value={[value]}
@@ -71,8 +81,14 @@ export function SliderField({
         onValueChange={(next) => onChange(next[0])}
         onValueCommit={(next) => onCommit?.(next[0])}
       />
+      {minLabel || maxLabel ? (
+        <div className="flex items-center justify-between font-mono text-[10px] text-slate-400 dark:text-slate-500">
+          <span>{minLabel}</span>
+          <span>{maxLabel}</span>
+        </div>
+      ) : null}
       {hint ? (
-        <p className="text-[11px] leading-relaxed text-muted-foreground/70">{hint}</p>
+        <p className="text-[11px] leading-relaxed text-muted-foreground/85">{hint}</p>
       ) : null}
     </div>
   );
@@ -107,13 +123,20 @@ export interface SwitchFieldProps {
 
 export function SwitchField({ label, tag, hint, checked, disabled, onChange }: SwitchFieldProps) {
   return (
-    <div className="flex items-start justify-between gap-4 rounded-lg border border-border/60 bg-secondary/40 px-3 py-2.5">
-      <div className="space-y-0.5">
+    <div
+      className={cn(
+        "flex items-start justify-between gap-4 rounded-xl border border-border/80 bg-slate-50/60 px-3.5 py-2.5 dark:bg-slate-900/40",
+        disabled && "opacity-55",
+      )}
+    >
+      <div className="space-y-1">
         <div className="flex flex-wrap items-center gap-1.5">
-          <Label className="text-xs font-medium text-foreground">{label}</Label>
+          <Label className="text-[12.5px] font-medium text-foreground">{label}</Label>
           {tag ? <ParamTag name={tag} /> : null}
         </div>
-        {hint ? <p className="text-[11px] leading-relaxed text-muted-foreground">{hint}</p> : null}
+        {hint ? (
+          <p className="text-[11px] leading-relaxed text-muted-foreground/85">{hint}</p>
+        ) : null}
       </div>
       <Switch checked={checked} disabled={disabled} onCheckedChange={onChange} />
     </div>
@@ -127,6 +150,7 @@ export interface SelectOption {
 
 export interface SelectFieldProps {
   label: string;
+  tag?: string;
   value: string;
   options: SelectOption[];
   placeholder?: string;
@@ -137,6 +161,7 @@ export interface SelectFieldProps {
 
 export function SelectField({
   label,
+  tag,
   value,
   options,
   placeholder = "未选择",
@@ -146,7 +171,12 @@ export function SelectField({
 }: SelectFieldProps) {
   return (
     <div className="space-y-1.5">
-      <Label className="text-xs font-medium text-muted-foreground">{label}</Label>
+      <div className="flex flex-wrap items-center gap-1.5">
+        <Label className="text-[12.5px] font-medium text-slate-600 dark:text-slate-300">
+          {label}
+        </Label>
+        {tag ? <ParamTag name={tag} /> : null}
+      </div>
       <Select value={value} disabled={disabled} onValueChange={onValueChange}>
         <SelectTrigger>
           <SelectValue placeholder={placeholder} />
@@ -159,41 +189,57 @@ export function SelectField({
           ))}
         </SelectContent>
       </Select>
-      {note ? <div className="text-[11px] leading-relaxed text-muted-foreground/70">{note}</div> : null}
+      {note ? (
+        <div className="text-[11px] leading-relaxed text-muted-foreground/85">{note}</div>
+      ) : null}
     </div>
   );
 }
 
+/**
+ * One cell of the five-column telemetry strip. Kept here rather than in the
+ * control bar so that the VBAN monitor reuses exactly the same type scale.
+ */
 export function MetricStat({
   label,
   value,
   unit,
   tone = "default",
   hint,
+  adornment,
 }: {
   label: string;
   value: string | number;
   unit?: string;
-  tone?: "default" | "warn" | "ok";
+  tone?: "default" | "warn" | "ok" | "sleep";
   hint?: string;
+  adornment?: React.ReactNode;
 }) {
   return (
     <div className="min-w-0">
-      <div className="text-[11px] uppercase tracking-wider text-muted-foreground/80">{label}</div>
-      <div className="mt-0.5 flex items-baseline gap-1">
+      <div className="flex items-center gap-1.5 text-[10.5px] font-medium text-slate-500 dark:text-slate-400">
+        <span className="truncate">{label}</span>
+        {adornment}
+      </div>
+      <div className="mt-1 flex items-baseline gap-1">
         <span
           className={cn(
-            "font-mono text-lg leading-tight tabular-nums",
+            "font-mono text-[19px] font-semibold leading-none tabular-nums tracking-tight",
             tone === "warn" && "text-amber-600 dark:text-amber-400",
             tone === "ok" && "text-emerald-600 dark:text-emerald-400",
+            tone === "sleep" && "text-sky-600 dark:text-sky-400",
             tone === "default" && "text-foreground",
           )}
         >
           {value}
         </span>
-        {unit ? <span className="text-xs text-muted-foreground">{unit}</span> : null}
+        {unit ? <span className="text-[11px] text-slate-500">{unit}</span> : null}
       </div>
-      {hint ? <div className="truncate text-[11px] text-muted-foreground/70">{hint}</div> : null}
+      {hint ? (
+        <div className="mt-1 truncate text-[10.5px] text-slate-500 dark:text-slate-400" title={hint}>
+          {hint}
+        </div>
+      ) : null}
     </div>
   );
 }

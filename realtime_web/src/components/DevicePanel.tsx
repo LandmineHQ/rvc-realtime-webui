@@ -1,12 +1,16 @@
 import { useEffect, useMemo } from "react";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
-import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
-import { Separator } from "@/components/ui/separator";
-import { SelectField, SwitchField } from "@/components/fields";
+import { Segmented } from "@/components/ui/segmented";
+import { SelectField, SwitchField, ParamTag } from "@/components/fields";
+import {
+  Card,
+  CardContent,
+  PanelHeader,
+  StructuralBadge,
+} from "@/components/panel";
 import type { ApiState } from "@/hooks/useRealtimeApi";
-import type { AudioDevice } from "@/lib/types";
+import type { AudioDevice, SampleRateType } from "@/lib/types";
 import { RadioTower, RefreshCw } from "lucide-react";
 
 const VBAN_INPUT = "rvc_vban_in.monitor";
@@ -74,29 +78,31 @@ export function DevicePanel({
   return (
     <div className="space-y-5">
       <Card>
-        <CardHeader className="flex-row items-start justify-between space-y-0">
-          <div className="space-y-1">
-            <CardTitle>音频设备</CardTitle>
-            <CardDescription>
-              PulseAudio 主机 API 下选择 <span className="font-mono">rvc_vban_in.monitor</span> 与{" "}
-              <span className="font-mono">rvc_vban_out</span> 即构成 VBAN 回路。
-            </CardDescription>
-          </div>
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={api.busy || running}
-            title={running ? "运行中无法重新扫描，请先停止转换" : undefined}
-            onClick={() => void api.reloadDevices()}
-          >
-            <RefreshCw />
-            重新扫描
-          </Button>
-        </CardHeader>
+        <PanelHeader
+          title="音频设备"
+          tags={["sg_hostapi", "sg_input_device", "sg_output_device"]}
+          badge={<StructuralBadge />}
+          aside={
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={api.busy || running}
+              title={running ? "运行中无法重新扫描，请先停止转换" : undefined}
+              onClick={() => void api.reloadDevices()}
+            >
+              <RefreshCw />
+              重新扫描
+            </Button>
+          }
+        >
+          PulseAudio 主机 API 下选择 <span className="font-mono">rvc_vban_in.monitor</span> 与{" "}
+          <span className="font-mono">rvc_vban_out</span> 即构成 VBAN 回路。
+        </PanelHeader>
         <CardContent className="space-y-4">
           <div className="grid gap-4 sm:grid-cols-2">
             <SelectField
               label="主机 API"
+              tag="sg_hostapi"
               value={hostapi}
               options={(devices?.hostapis ?? status?.hostapis ?? []).map((name) => ({
                 value: name,
@@ -107,30 +113,25 @@ export function DevicePanel({
               note="切换后设备列表按新主机 API 重新枚举。"
             />
             <div className="space-y-1.5">
-              <Label className="text-xs font-medium text-muted-foreground">采样率来源</Label>
-              <RadioGroup
-                className="flex gap-4 pt-1.5"
+              <div className="flex flex-wrap items-center gap-1.5">
+                <Label className="text-[12.5px] font-medium text-slate-600 dark:text-slate-300">
+                  采样率来源
+                </Label>
+                <ParamTag name="sr_type" />
+              </div>
+              <Segmented<SampleRateType>
+                className="w-full"
                 value={config?.sr_type ?? "sr_model"}
                 disabled={api.busy}
-                onValueChange={(next) =>
-                  void api.apply({ sr_type: next as "sr_model" | "sr_device" })
-                }
-              >
-                <div className="flex items-center gap-2">
-                  <RadioGroupItem id="sr-model" value="sr_model" />
-                  <Label htmlFor="sr-model" className="text-xs">
-                    模型采样率
-                  </Label>
-                </div>
-                <div className="flex items-center gap-2">
-                  <RadioGroupItem id="sr-device" value="sr_device" />
-                  <Label htmlFor="sr-device" className="text-xs">
-                    设备采样率
-                  </Label>
-                </div>
-              </RadioGroup>
-              <p className="text-[11px] leading-relaxed text-muted-foreground/70">
-                当前流：{status?.metrics.samplerate ? `${status.metrics.samplerate} Hz` : "未启动"}
+                options={[
+                  { value: "sr_model", label: "模型采样率" },
+                  { value: "sr_device", label: "设备采样率" },
+                ]}
+                onChange={(next) => void api.apply({ sr_type: next })}
+              />
+              <p className="text-[11px] leading-relaxed text-muted-foreground/85">
+                当前流：
+                {status?.metrics.samplerate ? `${status.metrics.samplerate} Hz` : "未启动"}
                 {status?.metrics.channels ? ` · ${status.metrics.channels} 声道` : ""}
                 {status?.running && config?.sr_type === "sr_device"
                   ? "（设备为 48 kHz，模型输出将二次重采样）"
@@ -141,6 +142,7 @@ export function DevicePanel({
 
           <SelectField
             label="输入设备（采集）"
+            tag="sg_input_device"
             value={config?.sg_input_device ?? ""}
             options={inputOptions}
             placeholder="无可用输入设备"
@@ -160,6 +162,7 @@ export function DevicePanel({
 
           <SelectField
             label="输出设备（回送）"
+            tag="sg_output_device"
             value={config?.sg_output_device ?? ""}
             options={outputOptions}
             placeholder="无可用输出设备"
@@ -179,6 +182,7 @@ export function DevicePanel({
 
           <SwitchField
             label="WASAPI 独占模式"
+            tag="sg_wasapi_exclusive"
             hint="仅 Windows/WASAPI 主机 API 生效，Linux 下无效。"
             checked={Boolean(config?.sg_wasapi_exclusive)}
             disabled={api.busy || !hostapi.includes("WASAPI")}
@@ -188,41 +192,39 @@ export function DevicePanel({
       </Card>
 
       <Card>
-        <CardHeader className="flex-row items-start justify-between space-y-0">
-          <div className="space-y-1">
-            <CardTitle>VBAN 链路</CardTitle>
-            <CardDescription>
-              当前 VBAN 链路摘要；修改 IP、端口、Stream 频道或查看诊断请前往 VBAN 页面。
-            </CardDescription>
-          </div>
-          {onOpenVban ? (
-            <Button variant="outline" size="sm" onClick={onOpenVban}>
-              <RadioTower />
-              管理 VBAN
-            </Button>
-          ) : null}
-        </CardHeader>
-        <CardContent>
-          <dl className="grid grid-cols-2 gap-3 text-[11px] sm:grid-cols-4">
+        <PanelHeader
+          title="VBAN 链路"
+          aside={
+            onOpenVban ? (
+              <Button variant="outline" size="sm" onClick={onOpenVban}>
+                <RadioTower />
+                管理 VBAN
+              </Button>
+            ) : null
+          }
+        >
+          当前 VBAN 链路摘要；修改 IP、端口、Stream 频道或查看诊断请前往 VBAN 页面。
+        </PanelHeader>
+        <CardContent className="space-y-3">
+          <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
             {[
               { label: "目标主机", value: status?.vban.voicemeeter_ip || "—" },
               { label: "接收端口", value: status?.vban.recv_port || "—" },
               { label: "发送端口", value: status?.vban.send_port || "—" },
               { label: "流名", value: status?.vban.send_stream || "—" },
             ].map((item) => (
-              <div key={item.label} className="space-y-0.5">
-                <dt className="text-[10px] uppercase tracking-wider text-muted-foreground/70">
-                  {item.label}
-                </dt>
-                <dd className="truncate font-mono text-xs text-foreground">{item.value}</dd>
+              <div key={item.label} className="min-w-0 space-y-0.5">
+                <dt className="text-[10px] text-slate-500 dark:text-slate-400">{item.label}</dt>
+                <dd className="truncate font-mono text-[11.5px] text-foreground">{item.value}</dd>
               </div>
             ))}
           </dl>
-          <Separator className="my-3" />
-          <p className="text-[11px] leading-relaxed text-muted-foreground/80">
+          <div className="h-px w-full bg-border/70" />
+          <p className="text-[11px] leading-relaxed text-muted-foreground/85">
             采集侧走 <span className="font-mono">rvc_vban_in</span> 的 monitor 源，回送侧写入{" "}
-            <span className="font-mono">rvc_vban_out</span>；路由助手把 <span className="font-mono">vban_session.*</span>{" "}
-            的播放流自动接到虚拟输入，无需手工 <span className="font-mono">pw-link</span>。
+            <span className="font-mono">rvc_vban_out</span>；路由助手把{" "}
+            <span className="font-mono">vban_session.*</span> 的播放流自动接到虚拟输入，无需手工{" "}
+            <span className="font-mono">pw-link</span>。
           </p>
         </CardContent>
       </Card>

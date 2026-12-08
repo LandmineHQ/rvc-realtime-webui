@@ -1,11 +1,11 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1040 420" width="1040" height="420" role="img" aria-label="实时变声与参数分层" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif">
-  <rect width="1040" height="420" fill="#F8FAFC"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1040 460" width="1040" height="460" role="img" aria-label="实时变声与参数分层" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif">
+  <rect width="1040" height="460" fill="#F8FAFC"/>
 
   <!-- left card: hot params -->
-  <rect x="16" y="14" width="496" height="322" rx="16" fill="#FFFFFF" stroke="#E2E8F0"/>
+  <rect x="16" y="14" width="496" height="362" rx="16" fill="#FFFFFF" stroke="#E2E8F0"/>
   <text x="38" y="46" font-size="14" font-weight="700" fill="#0F172A">热参数</text>
-  <rect x="104" y="32" width="86" height="19" rx="9.5" fill="#ECFDF5" stroke="#A7F3D0"/>
-  <text x="147" y="45.5" font-size="9" fill="#047857" text-anchor="middle">免重启 · 即时生效</text>
+  <rect x="104" y="32" width="110" height="19" rx="9.5" fill="#ECFDF5" stroke="#A7F3D0"/>
+  <text x="159" y="45.5" font-size="9" fill="#047857" text-anchor="middle">免重启 · 即时生效</text>
 
   <!-- function -->
   <text x="38" y="76" font-size="10.5" fill="#334155">输出模式</text>
@@ -67,8 +67,18 @@
   <rect x="430" y="302" width="48" height="16" rx="8" fill="#ECFDF5"/>
   <text x="454" y="313.5" font-size="8" fill="#047857" text-anchor="middle">已启用</text>
 
+  <!-- silence sleep gate (new) -->
+  <text x="38" y="348" font-size="10.5" fill="#334155">静音休眠</text>
+  <rect x="104" y="328" width="382" height="36" rx="7" fill="#F0F9FF" stroke="#BAE6FD"/>
+  <rect x="114" y="333" width="66" height="15" rx="7.5" fill="#FFFFFF" stroke="#BAE6FD"/>
+  <text x="147" y="344" font-size="7.5" fill="#0369A1" text-anchor="middle" font-family="ui-monospace, Consolas, monospace">silence_skip</text>
+  <text x="190" y="344" font-size="8" fill="#0C4A6E">-55 dBFS 阈值 · 1.5 s 保持 · 10 ms 峰值检测</text>
+  <text x="114" y="357" font-size="7.5" fill="#0C4A6E">空白上下文唤醒，不拼接旧状态；空闲 GPU 0%</text>
+  <rect x="430" y="337" width="48" height="17" rx="8.5" fill="#FFFFFF" stroke="#BAE6FD"/>
+  <text x="454" y="349" font-size="7.5" fill="#0369A1" text-anchor="middle">省电已启用</text>
+
   <!-- right card: structural -->
-  <rect x="528" y="14" width="496" height="322" rx="16" fill="#FFFFFF" stroke="#E2E8F0"/>
+  <rect x="528" y="14" width="496" height="362" rx="16" fill="#FFFFFF" stroke="#E2E8F0"/>
   <text x="550" y="46" font-size="14" font-weight="700" fill="#0F172A">结构性参数</text>
   <rect x="628" y="32" width="126" height="19" rx="9.5" fill="#FFFBEB" stroke="#FDE68A"/>
   <text x="691" y="45.5" font-size="9" fill="#B45309" text-anchor="middle">变更后重建并重启</text>
@@ -122,18 +132,26 @@
   <text x="893" y="313" font-size="7" fill="#FFFFFF" text-anchor="middle">SOLA</text>
   <text x="936" y="313" font-size="8.5" fill="#475569">端到端</text>
 
-  <!-- bottom comparison -->
-  <rect x="16" y="350" width="496" height="56" rx="12" fill="#ECFDF5" stroke="#A7F3D0"/>
-  <circle cx="40" cy="378" r="7" fill="#00D26A"/>
-  <text x="58" y="372" font-size="10.5" font-weight="600" fill="#065F46">热参数 9 项</text>
-  <text x="58" y="390" font-size="9" fill="#047857">PATCH /api/params 单次下发，播放不中断，回调无重启</text>
-  <text x="494" y="382" font-size="9" fill="#047857" text-anchor="end" font-family="ui-monospace, Consolas, monospace">HOT_KEYS</text>
+  <!-- sleep gate behaviour (right card) -->
+  <line x1="550" y1="336" x2="1002" y2="336" stroke="#F1F5F9"/>
+  <rect x="550" y="344" width="452" height="22" rx="7" fill="#F0F9FF" stroke="#BAE6FD"/>
+  <text x="564" y="359" font-size="8.5" font-weight="600" fill="#0369A1">排空与重建</text>
+  <rect x="632" y="348" width="70" height="14" rx="7" fill="#FFFFFF" stroke="#BAE6FD"/>
+  <text x="667" y="358" font-size="7" fill="#0369A1" text-anchor="middle" font-family="ui-monospace, Consolas, monospace">silence_skip</text>
+  <text x="712" y="359" font-size="7.5" fill="#0C4A6E">休眠前排空 SOLA 缓冲，唤醒按块重建，不改缓冲几何</text>
 
-  <rect x="528" y="350" width="496" height="56" rx="12" fill="#FFFBEB" stroke="#FDE68A"/>
-  <circle cx="552" cy="378" r="7" fill="#F59E0B"/>
-  <text x="570" y="372" font-size="10.5" font-weight="600" fill="#92400E">结构性参数 10 项</text>
-  <text x="570" y="390" font-size="9" fill="#B45309">重新分配缓冲并自动重启音频流，短暂停顿后恢复</text>
-  <text x="1006" y="382" font-size="9" fill="#B45309" text-anchor="end" font-family="ui-monospace, Consolas, monospace">STRUCTURAL_KEYS</text>
+  <!-- bottom comparison -->
+  <rect x="16" y="390" width="496" height="56" rx="12" fill="#ECFDF5" stroke="#A7F3D0"/>
+  <circle cx="40" cy="418" r="7" fill="#00D26A"/>
+  <text x="58" y="412" font-size="10.5" font-weight="600" fill="#065F46">热参数 12 项</text>
+  <text x="58" y="430" font-size="9" fill="#047857">PATCH /api/params 单次下发，播放不中断，回调无重启</text>
+  <text x="494" y="422" font-size="9" fill="#047857" text-anchor="end" font-family="ui-monospace, Consolas, monospace">HOT_KEYS</text>
+
+  <rect x="528" y="390" width="496" height="56" rx="12" fill="#FFFBEB" stroke="#FDE68A"/>
+  <circle cx="552" cy="418" r="7" fill="#F59E0B"/>
+  <text x="570" y="412" font-size="10.5" font-weight="600" fill="#92400E">结构性参数 10 项</text>
+  <text x="570" y="430" font-size="9" fill="#B45309">重新分配缓冲并自动重启音频流，短暂停顿后恢复</text>
+  <text x="1006" y="422" font-size="9" fill="#B45309" text-anchor="end" font-family="ui-monospace, Consolas, monospace">STRUCTURAL_KEYS</text>
 
   <defs>
     <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto">
